@@ -1,0 +1,12 @@
+# A3: A2 + verifier gate (rule checks + LLM judge; revise or abstain).
+name: A3
+use_loop: true
+use_context: true
+use_verifier: true
+use_judge: true
+max_steps: 10
+max_revisions: 2
+max_tokens: 50000
+max_seconds: 180
+top_k_tables: 5
+keep_last_messages: 6

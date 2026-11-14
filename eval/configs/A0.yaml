@@ -1,0 +1,6 @@
+# A0 Baseline: one-shot SQL from the full schema. No loop, no tools.
+name: A0
+use_loop: false
+use_context: false
+use_verifier: false
+max_steps: 1

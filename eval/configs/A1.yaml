@@ -1,0 +1,8 @@
+# A1: agent loop + tools (inspect schema, run SQL, see errors, retry).
+name: A1
+use_loop: true
+use_context: false
+use_verifier: false
+max_steps: 8
+max_tokens: 40000
+max_seconds: 120

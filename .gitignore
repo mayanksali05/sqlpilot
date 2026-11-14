@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+harness-venv/
+venv/
+.env
+# benchmark data and model files are large: download, don't commit
+data/*
+!data/README.md
+*.gguf
+# traces are big; results CSV/JSONL are small and should be committed
+traces/*
+!traces/.gitkeep
+.streamlit/

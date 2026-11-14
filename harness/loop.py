@@ -1,0 +1,182 @@
+"""The agent loop.
+
+One function, run_question, covers all four ablation configs:
+
+  A0  use_loop=False                       one-shot SQL from the full schema
+  A1  use_loop=True                        loop + tools
+  A2  + use_context=True                   relevant-schema retrieval + compaction
+  A3  + use_verifier=True                  verifier gate with revise / abstain
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass
+
+from .budget import Budget
+from .context import compact_history, full_schema, select_schema
+from .tools import SQLSandbox, dispatch, parse_args, tool_specs
+from .tracing import NULL_TRACER, Tracer
+from .verifier import verify
+
+ONE_SHOT_SYSTEM = (
+    "You are an expert SQLite analyst. Write one SQLite query that answers the question. "
+    "Return only the SQL inside a ```sql code block, with no explanation."
+)
+
+AGENT_SYSTEM = (
+    "You are an expert SQLite analyst. Answer the question by writing one SQLite query.\n"
+    "Work in steps using the tools:\n"
+    "- Inspect tables and sample values before you rely on a column.\n"
+    "- Test your query with run_sql and read the result or the error.\n"
+    "- When the result looks right, call final_answer with the final query.\n"
+    "Return only the columns the question asks for. You have a limited number of steps."
+)
+
+
+@dataclass
+class AgentConfig:
+    name: str = "A1"
+    use_loop: bool = True
+    use_context: bool = False
+    use_verifier: bool = False
+    use_judge: bool = True          # A3: also ask the LLM judge (rule checks always run)
+    max_steps: int = 8
+    max_revisions: int = 2
+    max_tokens: int = 40_000
+    max_seconds: float = 120.0
+    top_k_tables: int = 5
+    keep_last_messages: int = 6
+    sql_timeout_s: float = 10.0
+    max_rows: int = 30
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "AgentConfig":
+        known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        return cls(**known)
+
+
+@dataclass
+class RunResult:
+    status: str                 # answered | abstained | budget | error
+    sql: str | None = None
+    steps: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    seconds: float = 0.0
+    revisions: int = 0
+    detail: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def extract_sql(text: str) -> str | None:
+    """Find a SQL query in free text: a ```sql block first, else a bare SELECT/WITH."""
+    block = re.search(r"```(?:sql|sqlite)?\s*(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
+    if block and block.group(1).strip():
+        return block.group(1).strip().rstrip(";").strip()
+    bare = re.search(r"\b((?:SELECT|WITH)\b.*)", text, flags=re.DOTALL | re.IGNORECASE)
+    if bare:
+        return bare.group(1).strip().rstrip(";").strip()
+    return None
+
+
+def _user_prompt(schema: str, question: str, evidence: str) -> str:
+    hint = f"\nHint: {evidence}" if evidence else ""
+    return f"Database schema:\n{schema}\n\nQuestion: {question}{hint}"
+
+
+def run_question(model, sandbox: SQLSandbox, question: str, evidence: str = "",
+                 cfg: AgentConfig | None = None, tracer: Tracer = NULL_TRACER,
+                 qid: object = None) -> RunResult:
+    cfg = cfg or AgentConfig()
+    budget = Budget(cfg.max_steps, cfg.max_tokens, cfg.max_seconds)
+
+    def finish(status: str, sql: str | None, revisions: int = 0, detail: str = "") -> RunResult:
+        result = RunResult(status, sql, budget.steps, budget.prompt_tokens,
+                           budget.completion_tokens, round(budget.seconds, 2), revisions, detail)
+        tracer.log("result", qid=qid, config=cfg.name, **result.to_dict())
+        return result
+
+    try:
+        if cfg.use_context:
+            schema = select_schema(sandbox, question, evidence, cfg.top_k_tables)
+        else:
+            schema = full_schema(sandbox)
+        user = _user_prompt(schema, question, evidence)
+
+        # ---- A0: one shot, no loop --------------------------------------
+        if not cfg.use_loop:
+            messages = [{"role": "system", "content": ONE_SHOT_SYSTEM},
+                        {"role": "user", "content": user}]
+            reply = model.chat(messages)
+            budget.charge(reply.prompt_tokens, reply.completion_tokens)
+            tracer.log("model", qid=qid, step=1, content=reply.content,
+                       prompt_tokens=reply.prompt_tokens, completion_tokens=reply.completion_tokens,
+                       latency_s=round(reply.latency_s, 2))
+            sql = extract_sql(reply.content)
+            return finish("answered" if sql else "error", sql, detail="" if sql else "no SQL in reply")
+
+        # ---- A1-A3: agent loop -------------------------------------------
+        messages = [{"role": "system", "content": AGENT_SYSTEM},
+                    {"role": "user", "content": user}]
+        specs = tool_specs()
+        revisions = 0
+        last_sql: str | None = None
+
+        while True:
+            spent = budget.exceeded()
+            if spent:
+                return finish("budget", last_sql, revisions, spent)
+
+            view = compact_history(messages, cfg.keep_last_messages) if cfg.use_context else messages
+            reply = model.chat(view, tools=specs)
+            budget.charge(reply.prompt_tokens, reply.completion_tokens)
+            tracer.log("model", qid=qid, step=budget.steps, content=reply.content,
+                       tool_calls=[{"name": t.name, "arguments": t.arguments} for t in reply.tool_calls],
+                       prompt_tokens=reply.prompt_tokens, completion_tokens=reply.completion_tokens,
+                       latency_s=round(reply.latency_s, 2))
+            messages.append(reply.as_message())
+
+            final_sql: str | None = None
+            if reply.tool_calls:
+                for call in reply.tool_calls:
+                    output, ok = dispatch(sandbox, call.name, call.arguments)
+                    if call.name == "final_answer" and ok:
+                        final_sql = parse_args(call.name, call.arguments).sql.strip().rstrip(";").strip()
+                    elif call.name == "run_sql" and ok:
+                        last_sql = parse_args(call.name, call.arguments).sql.strip().rstrip(";").strip()
+                    tracer.log("tool", qid=qid, step=budget.steps, name=call.name,
+                               arguments=call.arguments, ok=ok, output=output[:2000])
+                    messages.append({"role": "tool", "tool_call_id": call.id, "content": output})
+            else:
+                # some small models answer in plain text instead of calling final_answer
+                final_sql = extract_sql(reply.content)
+                if final_sql is None:
+                    messages.append({"role": "user", "content":
+                                     "Use a tool, or call final_answer with your SQL query."})
+
+            if final_sql is None:
+                continue
+            last_sql = final_sql
+
+            if not cfg.use_verifier:
+                return finish("answered", final_sql, revisions)
+
+            verdict = verify(model, sandbox, question, evidence, final_sql, cfg.use_judge)
+            budget.charge(verdict.prompt_tokens, verdict.completion_tokens, step=False)
+            tracer.log("verdict", qid=qid, step=budget.steps, verdict=verdict.verdict,
+                       reason=verdict.reason, issues=verdict.issues, used_judge=verdict.used_judge)
+            if verdict.verdict == "pass":
+                return finish("answered", final_sql, revisions)
+            if verdict.verdict == "abstain":
+                return finish("abstained", final_sql, revisions, verdict.reason)
+            if revisions >= cfg.max_revisions:
+                return finish("abstained", final_sql, revisions,
+                              f"still failing after {revisions} revisions: {verdict.reason}")
+            revisions += 1
+            messages.append({"role": "user", "content":
+                             f"A reviewer rejected that answer: {verdict.reason} "
+                             "Fix the query, test it with run_sql, then call final_answer again."})
+    except Exception as e:
+        return finish("error", None, detail=f"{type(e).__name__}: {e}")

@@ -1,0 +1,109 @@
+# SQLPilot
+
+A verifier-first agent harness for text-to-SQL, built from scratch to run on free LLMs.
+
+The question this project answers: **how much of an agent's accuracy comes from the harness
+rather than the model?** It runs four configurations on BIRD Mini-Dev (500 questions,
+11 SQLite databases) and measures what each harness component adds.
+
+## Results
+
+> No results yet. This table is filled in from `python -m eval.score` output only.
+
+| Config | What it adds | EX | False success | Abstain | Tokens/q |
+| --- | --- | --- | --- | --- | --- |
+| A0 | One-shot SQL, full schema | | | | |
+| A1 | Agent loop + tools | | | | |
+| A2 | + context manager | | | | |
+| A3 | + verifier | | | | |
+
+- **EX** (execution accuracy): the predicted SQL returns the same rows as the gold SQL.
+- **False success**: the agent answered confidently and was wrong. The headline number.
+
+## How it works
+
+```
+question + database
+        |
+  context manager  ->  free LLM  ->  step router  ->  SQL sandbox (read-only)
+        ^                                 |                 |
+        |                                 v                 |
+        +---------- rows or error --------+-----------------+
+                                          |
+                                     final answer
+                                          |
+                                      verifier  -> pass    -> answer
+                                          |     -> revise  -> back into the loop
+                                          +     -> abstain -> honest "not sure"
+```
+
+| File | Job |
+| --- | --- |
+| `harness/loop.py` | The agent loop and the four configs (A0-A3) |
+| `harness/tools.py` | Read-only SQL sandbox + validated tools |
+| `harness/context.py` | Relevant-schema retrieval, sample values, history compaction |
+| `harness/verifier.py` | Rule checks + LLM judge: pass, revise or abstain |
+| `harness/budget.py` | Step, token and time limits |
+| `harness/tracing.py` | JSONL trace of every model call, tool call and verdict |
+| `harness/models.py` | One OpenAI-style client for Ollama, llama.cpp, Groq, Gemini, OpenRouter |
+| `eval/run_bird.py` | Resumable benchmark runner |
+| `eval/score.py` | Ablation table with bootstrap 95% confidence intervals |
+| `viewer/app.py` | Streamlit trace viewer |
+
+## Setup
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
+pip install -r requirements.txt
+pytest                          # 19 tests, no model or API key needed
+```
+
+Get the data: see `data/README.md`.
+
+## Run
+
+Laptop dev loop (Ollama; pick a small model that supports tool calling):
+
+```bash
+ollama pull <model>
+python -m eval.run_bird --config eval/configs/A1.yaml --provider ollama --model <model> ^
+    --data data/MINIDEV/mini_dev_sqlite.json --db-root data/MINIDEV/dev_databases ^
+    --split dev --limit 20
+```
+
+Kaggle T4 (llama.cpp `llama-server` on port 8080, started in the same notebook):
+
+```bash
+python -m eval.run_bird --config eval/configs/A3.yaml --provider llamacpp --model local \
+    --data ... --db-root ... --split test --workers 4
+```
+
+Hosted comparison (needs `GROQ_API_KEY` in the environment):
+
+```bash
+python -m eval.run_bird --config eval/configs/A1.yaml --provider groq --model openai/gpt-oss-120b \
+    --data ... --db-root ... --split test --limit 100
+```
+
+Score and view:
+
+```bash
+python -m eval.score results/*.jsonl --csv results/table.csv
+streamlit run viewer/app.py
+```
+
+## Evaluation rules
+
+- `--split dev` is 100 fixed questions for tuning. `--split test` is the other 400.
+  Report numbers from `test` only.
+- Temperature 0. Prompts live in code, under version control.
+- Every number in this README comes from a committed file in `results/`.
+
+## Status
+
+- [x] Harness, runner, scorer, tests (week 1-2 scaffold)
+- [ ] Download BIRD Mini-Dev, run A0 on 50 dev questions, measure tokens and seconds per question
+- [ ] Kaggle notebook that starts `llama-server` and runs the eval
+- [ ] Tune context manager (week 3) and verifier (week 4) on the dev split
+- [ ] Full held-out runs, results table, write-up

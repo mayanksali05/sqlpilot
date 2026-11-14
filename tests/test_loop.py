@@ -1,0 +1,128 @@
+import json
+
+from eval.run_bird import evaluate, load_items
+from eval.score import format_table, load, summarize
+from harness.loop import AgentConfig, extract_sql, run_question
+from harness.models import FakeModel, ModelReply, tool_reply
+from harness.tools import SQLSandbox
+from harness.tracing import Tracer, read_trace
+from harness.verifier import parse_judge
+
+GOOD = "SELECT COUNT(*) FROM schools WHERE county = 'Kent'"
+WRONG = "SELECT COUNT(*) FROM schools"
+
+
+def sql_args(sql):
+    return json.dumps({"sql": sql})
+
+
+def test_extract_sql():
+    assert extract_sql("```sql\nSELECT 1;\n```") == "SELECT 1"
+    assert extract_sql("Here you go: select a from t") == "select a from t"
+    assert extract_sql("I am not sure") is None
+
+
+def test_a0_one_shot(db_file):
+    model = FakeModel([ModelReply(content=f"```sql\n{GOOD}\n```", prompt_tokens=50, completion_tokens=10)])
+    res = run_question(model, SQLSandbox(db_file), "How many schools in Kent?", "",
+                       AgentConfig(name="A0", use_loop=False))
+    assert res.status == "answered" and res.sql == GOOD
+    assert res.steps == 1 and res.prompt_tokens == 50
+
+
+def test_a1_loop_uses_tools_then_answers(db_file, tmp_path):
+    model = FakeModel([
+        tool_reply("list_tables", "{}", "c1"),
+        tool_reply("run_sql", sql_args("SELECT * FROM school"), "c2"),   # typo -> error observation
+        tool_reply("run_sql", sql_args(GOOD), "c3"),
+        tool_reply("final_answer", sql_args(GOOD + ";"), "c4"),
+    ])
+    tracer = Tracer(tmp_path / "t.jsonl")
+    res = run_question(model, SQLSandbox(db_file), "How many schools in Kent?", "",
+                       AgentConfig(name="A1"), tracer, qid=7)
+    assert res.status == "answered" and res.sql == GOOD and res.steps == 4
+    # the error was fed back to the model as a tool message
+    third_call = model.calls[2]
+    assert third_call[-1]["role"] == "tool" and third_call[-1]["content"].startswith("ERROR")
+    events = [e["event"] for e in read_trace(tmp_path / "t.jsonl")]
+    assert events.count("model") == 4 and events.count("tool") == 4 and events[-1] == "result"
+
+
+def test_plain_text_answer_is_accepted(db_file):
+    model = FakeModel([ModelReply(content=f"The answer is:\n```sql\n{GOOD}\n```")])
+    res = run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
+    assert res.status == "answered" and res.sql == GOOD
+
+
+def test_budget_stops_a_looping_agent(db_file):
+    model = FakeModel([tool_reply("list_tables", "{}", f"c{i}") for i in range(10)])
+    res = run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1", max_steps=3))
+    assert res.status == "budget" and res.steps == 3 and "step limit" in res.detail
+
+
+def test_a3_verifier_revise_then_pass(db_file):
+    model = FakeModel([
+        tool_reply("final_answer", sql_args(WRONG), "c1"),
+        ModelReply(content='{"verdict": "revise", "reason": "Missing the Kent county filter."}'),
+        tool_reply("final_answer", sql_args(GOOD), "c2"),
+        ModelReply(content='{"verdict": "pass", "reason": "Looks right."}'),
+    ])
+    cfg = AgentConfig(name="A3", use_context=True, use_verifier=True)
+    res = run_question(model, SQLSandbox(db_file), "How many schools in Kent county?", "", cfg)
+    assert res.status == "answered" and res.sql == GOOD and res.revisions == 1
+    # the reviewer's reason went back into the agent's context
+    assert "Kent county filter" in model.calls[2][-1]["content"]
+    assert res.steps == 2  # judge calls cost tokens but are not agent steps
+
+
+def test_a3_broken_sql_is_revised_without_calling_the_judge(db_file):
+    model = FakeModel([
+        tool_reply("final_answer", sql_args("SELECT nope FROM schools"), "c1"),
+        tool_reply("final_answer", sql_args(GOOD), "c2"),
+        ModelReply(content='{"verdict": "pass", "reason": "ok"}'),
+    ])
+    cfg = AgentConfig(name="A3", use_verifier=True)
+    res = run_question(model, SQLSandbox(db_file), "q", "", cfg)
+    assert res.status == "answered" and res.revisions == 1 and len(model.calls) == 3
+
+
+def test_a3_abstains_when_revisions_run_out(db_file):
+    revise = ModelReply(content='{"verdict": "revise", "reason": "Still wrong."}')
+    model = FakeModel([
+        tool_reply("final_answer", sql_args(WRONG), "c1"), revise,
+        tool_reply("final_answer", sql_args(WRONG), "c2"), revise,
+    ])
+    cfg = AgentConfig(name="A3", use_verifier=True, max_revisions=1)
+    res = run_question(model, SQLSandbox(db_file), "q", "", cfg)
+    assert res.status == "abstained" and res.revisions == 1
+
+
+def test_parse_judge():
+    assert parse_judge('Sure! {"verdict": "REVISE", "reason": "x"}') == ("revise", "x")
+    assert parse_judge("no json here")[0] == "pass"
+
+
+def test_model_crash_becomes_error_result(db_file):
+    res = run_question(FakeModel([]), SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
+    assert res.status == "error" and "ran out" in res.detail
+
+
+def test_evaluate_scores_and_resumes(db_root, data_file, tmp_path):
+    items = load_items(data_file)
+    out = tmp_path / "results" / "run.jsonl"
+    # q1 answered correctly; q2 answered wrongly (a false success)
+    model = FakeModel([
+        ModelReply(content=f"```sql\n{GOOD}\n```", prompt_tokens=40, completion_tokens=8),
+        ModelReply(content="```sql\nSELECT name FROM schools LIMIT 1\n```", prompt_tokens=40, completion_tokens=8),
+    ])
+    cfg = AgentConfig(name="A0", use_loop=False)
+    assert evaluate(model, cfg, items, db_root, out, tmp_path / "trace.jsonl", workers=1, model_name="fake") == 2
+    rows = {r["question_id"]: r for r in load(out)}
+    assert rows[1]["correct"] is True and rows[2]["correct"] is False
+    # second call finds both ids done and runs nothing (FakeModel has no replies left)
+    assert evaluate(model, cfg, items, db_root, out, None, workers=1) == 0
+
+    summary = summarize(load(out))
+    assert summary["n"] == 2 and summary["EX"] == 0.5 and summary["false_success"] == 0.5
+    assert summary["EX_simple"] == 1.0 and summary["EX_moderate"] == 0.0
+    assert "| A0 | fake | 2 | 50.0%" in format_table([summary])
