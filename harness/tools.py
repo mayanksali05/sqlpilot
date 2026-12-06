@@ -66,6 +66,14 @@ class SQLSandbox:
         finally:
             conn.close()
 
+    def compile_error(self, sql: str) -> str | None:
+        """None if SQLite can compile the statement, else the error. Runs nothing (EXPLAIN)."""
+        try:
+            self.execute(f"EXPLAIN {sql}", max_rows=1)
+            return None
+        except Exception as e:
+            return f"{type(e).__name__}: {e}"
+
     # -- tools -------------------------------------------------------------
     def list_tables(self) -> list[str]:
         _, rows = self.execute(
