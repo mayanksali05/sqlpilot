@@ -13,3 +13,5 @@ data/*
 traces/*
 !traces/.gitkeep
 .streamlit/
+# local project notes, kept out of the repo
+PROJECT_OVERVIEW.md
