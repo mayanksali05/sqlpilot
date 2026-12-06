@@ -75,3 +75,10 @@ def test_compact_history_keeps_pairing():
     assert len(out[3]["content"]) < 100 and out[3]["tool_call_id"] == "c0"
     assert len(out[-1]["content"]) == 1000
     assert len(msgs[3]["content"]) == 1000  # original untouched
+
+
+def test_compile_error_runs_nothing(db_file):
+    box = SQLSandbox(db_file)
+    assert box.compile_error("SELECT name FROM schools") is None
+    assert "no such table" in box.compile_error("SELECT * FROM nope")
+    assert box.compile_error("select the county column from schools") is not None

@@ -70,14 +70,23 @@ class RunResult:
         return asdict(self)
 
 
-def extract_sql(text: str) -> str | None:
-    """Find a SQL query in free text: a ```sql block first, else a bare SELECT/WITH."""
+def extract_sql(text: str, sandbox: SQLSandbox | None = None) -> str | None:
+    """Find a SQL query in free text: a ```sql block first, else a bare SELECT/WITH.
+
+    A bare match is a guess: prose like "I'll select the columns from schools" also
+    starts with "select". So a bare match stops at the first blank line (where
+    explanation usually starts), and when a sandbox is given it is kept only if
+    SQLite can compile it; each later SELECT/WITH is tried in turn, so prose
+    followed by a real query still finds the query. Fenced blocks are taken as the
+    model's deliberate answer.
+    """
     block = re.search(r"```(?:sql|sqlite)?\s*(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
     if block and block.group(1).strip():
         return block.group(1).strip().rstrip(";").strip()
-    bare = re.search(r"\b((?:SELECT|WITH)\b.*)", text, flags=re.DOTALL | re.IGNORECASE)
-    if bare:
-        return bare.group(1).strip().rstrip(";").strip()
+    for start in re.finditer(r"\b(?:SELECT|WITH)\b", text, flags=re.IGNORECASE):
+        sql = re.split(r"\n\s*\n", text[start.start():], maxsplit=1)[0].strip().rstrip(";").strip()
+        if sandbox is None or not sandbox.compile_error(sql):
+            return sql
     return None
 
 
@@ -114,7 +123,7 @@ def run_question(model, sandbox: SQLSandbox, question: str, evidence: str = "",
             tracer.log("model", qid=qid, step=1, content=reply.content,
                        prompt_tokens=reply.prompt_tokens, completion_tokens=reply.completion_tokens,
                        latency_s=round(reply.latency_s, 2))
-            sql = extract_sql(reply.content)
+            sql = extract_sql(reply.content, sandbox)
             return finish("answered" if sql else "error", sql, detail="" if sql else "no SQL in reply")
 
         # ---- A1-A3: agent loop -------------------------------------------
@@ -151,7 +160,8 @@ def run_question(model, sandbox: SQLSandbox, question: str, evidence: str = "",
                     messages.append({"role": "tool", "tool_call_id": call.id, "content": output})
             else:
                 # some small models answer in plain text instead of calling final_answer
-                final_sql = extract_sql(reply.content)
+                # (prose that only starts with "select" is rejected inside extract_sql)
+                final_sql = extract_sql(reply.content, sandbox)
                 if final_sql is None:
                     messages.append({"role": "user", "content":
                                      "Use a tool, or call final_answer with your SQL query."})

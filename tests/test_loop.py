@@ -157,3 +157,31 @@ def test_score_ignores_correct_flag_on_unanswered_rows_from_old_files():
             {**base, "status": "abstained", "correct": True}]  # no sql_correct key
     s = summarize(rows)
     assert s["EX"] == 0.5 and s["EX_simple"] == 0.5 and s["over_abstain"] == 0.0
+
+
+PROSE = "I'll select the county column from schools and count rows."
+
+
+def test_extract_sql_stops_at_blank_line():
+    assert extract_sql("SELECT a FROM t\n\nThis returns every a.") == "SELECT a FROM t"
+
+
+def test_extract_sql_rejects_prose_that_does_not_compile(db_file):
+    box = SQLSandbox(db_file)
+    assert extract_sql(PROSE) is not None            # without a sandbox it is only a guess
+    assert extract_sql(PROSE, box) is None           # with one, prose is rejected
+    assert extract_sql(f"First I select the table. {GOOD}", box) == GOOD
+    assert extract_sql(f"```sql\n{WRONG}\n```", box) == WRONG   # fenced: taken as given
+
+
+def test_a0_prose_reply_is_an_error_not_an_answer(db_file):
+    model = FakeModel([ModelReply(content=PROSE)])
+    res = run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A0", use_loop=False))
+    assert res.status == "error" and res.sql is None
+
+
+def test_loop_nudges_on_prose_instead_of_answering(db_file):
+    model = FakeModel([ModelReply(content=PROSE), tool_reply("final_answer", sql_args(GOOD))])
+    res = run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
+    assert res.status == "answered" and res.sql == GOOD and res.steps == 2
+    assert model.calls[1][-1]["role"] == "user" and "final_answer" in model.calls[1][-1]["content"]
