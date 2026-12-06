@@ -17,8 +17,11 @@ rather than the model?** It runs four configurations on BIRD Mini-Dev (500 quest
 | A2 | + context manager | | | | |
 | A3 | + verifier | | | | |
 
-- **EX** (execution accuracy): the predicted SQL returns the same rows as the gold SQL.
+- **EX** (execution accuracy): the agent answered (did not abstain or run out of budget) and its SQL
+  returns the same rows as the gold SQL.
 - **False success**: the agent answered confidently and was wrong. The headline number.
+- **Abstained but right**: the verifier abstained although the SQL it held was correct. Shows how
+  much accuracy the verifier gives up by being cautious.
 
 ## How it works
 

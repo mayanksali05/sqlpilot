@@ -95,11 +95,16 @@ def evaluate(model, cfg: AgentConfig, items: list[dict], db_root: str | Path, ou
             box = SQLSandbox(db, timeout_s=cfg.sql_timeout_s, max_rows=cfg.max_rows)
             result = run_question(model, box, item["question"], item.get("evidence", ""),
                                   cfg, tracer, qid=item["question_id"])
-            correct, note = is_correct(db, result.sql, item["SQL"])
+            # sql_correct: would the SQL we ended with have been right?
+            # correct:     did the agent actually give that answer? Only "answered"
+            #              counts; an abstained or out-of-budget run gets no EX credit.
+            sql_correct, note = is_correct(db, result.sql, item["SQL"])
             row.update(result.to_dict())
-            row.update(pred_sql=row.pop("sql"), correct=correct, score_note=note)
+            row.update(pred_sql=row.pop("sql"), sql_correct=sql_correct,
+                       correct=sql_correct and result.status == "answered", score_note=note)
         except Exception as e:  # never let one question kill the run
-            row.update(status="error", pred_sql=None, correct=False, steps=0, prompt_tokens=0,
+            row.update(status="error", pred_sql=None, sql_correct=False, correct=False,
+                       steps=0, prompt_tokens=0,
                        completion_tokens=0, seconds=0.0, revisions=0,
                        detail=f"{type(e).__name__}: {e}", score_note="")
         with lock:

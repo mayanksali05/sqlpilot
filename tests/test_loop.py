@@ -126,3 +126,34 @@ def test_evaluate_scores_and_resumes(db_root, data_file, tmp_path):
     assert summary["n"] == 2 and summary["EX"] == 0.5 and summary["false_success"] == 0.5
     assert summary["EX_simple"] == 1.0 and summary["EX_moderate"] == 0.0
     assert "| A0 | fake | 2 | 50.0%" in format_table([summary])
+
+
+def test_ex_only_credits_answered_results(db_root, data_file, tmp_path):
+    q1 = load_items(data_file)[:1]  # gold is GOOD
+
+    # A3: the agent submits the right SQL, but the judge abstains
+    out3 = tmp_path / "a3.jsonl"
+    judge_abstains = ModelReply(content='{"verdict": "abstain", "reason": "not sure"}')
+    model = FakeModel([tool_reply("final_answer", sql_args(GOOD)), judge_abstains])
+    evaluate(model, AgentConfig(name="A3", use_verifier=True), q1, db_root, out3)
+    row = load(out3)[0]
+    assert row["status"] == "abstained" and row["sql_correct"] is True and row["correct"] is False
+    s = summarize([row])
+    assert s["EX"] == 0.0 and s["over_abstain"] == 1.0 and s["false_success"] == 0.0
+
+    # A1: the agent runs the right SQL, then the step budget ends the run
+    out1 = tmp_path / "a1.jsonl"
+    model = FakeModel([tool_reply("run_sql", sql_args(GOOD))])
+    evaluate(model, AgentConfig(name="A1", max_steps=1), q1, db_root, out1)
+    row = load(out1)[0]
+    assert row["status"] == "budget" and row["sql_correct"] is True and row["correct"] is False
+    assert summarize([row])["EX"] == 0.0
+
+
+def test_score_ignores_correct_flag_on_unanswered_rows_from_old_files():
+    base = {"config": "A3", "model": "m", "difficulty": "simple",
+            "prompt_tokens": 0, "completion_tokens": 0, "steps": 1, "seconds": 0.0}
+    rows = [{**base, "status": "answered", "correct": True},
+            {**base, "status": "abstained", "correct": True}]  # no sql_correct key
+    s = summarize(rows)
+    assert s["EX"] == 0.5 and s["EX_simple"] == 0.5 and s["over_abstain"] == 0.0

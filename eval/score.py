@@ -3,9 +3,12 @@
     python -m eval.score results/A0_*.jsonl results/A1_*.jsonl --csv results/table.csv
 
 Metrics per file:
-  EX             execution accuracy: correct / all questions
+  EX             execution accuracy: answered AND correct / all questions
+                 (an abstained or out-of-budget run never earns EX credit)
   false_success  answered confidently but wrong / all questions  (the headline number)
   abstain        verifier declined to answer / all questions
+  over_abstain   abstained although the SQL it held was correct / all questions
+                 (the price of the verifier being too cautious)
   failed         ran out of budget or crashed / all questions
   tokens, steps, seconds   mean cost per question
 Each rate comes with a bootstrap 95% confidence interval.
@@ -39,10 +42,13 @@ def bootstrap_ci(values: np.ndarray, n_boot: int = 2000, seed: int = 0) -> tuple
 
 def summarize(rows: list[dict]) -> dict:
     n = len(rows)
-    correct = np.array([bool(r["correct"]) for r in rows], dtype=float)
     answered = np.array([r["status"] == "answered" for r in rows], dtype=float)
+    # gate on status here too, so result files written before this rule score the same way
+    correct = answered * np.array([bool(r["correct"]) for r in rows], dtype=float)
     false_success = answered * (1 - correct)
     abstained = np.array([r["status"] == "abstained" for r in rows], dtype=float)
+    sql_correct = np.array([bool(r.get("sql_correct", False)) for r in rows], dtype=float)
+    over_abstain = abstained * sql_correct
     failed = np.array([r["status"] in ("budget", "error") for r in rows], dtype=float)
     out = {
         "config": rows[0].get("config", "?") if rows else "?",
@@ -53,13 +59,15 @@ def summarize(rows: list[dict]) -> dict:
         "false_success": false_success.mean() if n else float("nan"),
         "false_success_ci": bootstrap_ci(false_success),
         "abstain": abstained.mean() if n else float("nan"),
+        "over_abstain": over_abstain.mean() if n else float("nan"),
         "failed": failed.mean() if n else float("nan"),
         "tokens": float(np.mean([r["prompt_tokens"] + r["completion_tokens"] for r in rows])) if n else 0.0,
         "steps": float(np.mean([r["steps"] for r in rows])) if n else 0.0,
         "seconds": float(np.mean([r["seconds"] for r in rows])) if n else 0.0,
     }
     for d in DIFFICULTIES:
-        sub = [bool(r["correct"]) for r in rows if r.get("difficulty") == d]
+        sub = [bool(r["correct"]) and r["status"] == "answered"
+               for r in rows if r.get("difficulty") == d]
         out[f"EX_{d}"] = float(np.mean(sub)) if sub else float("nan")
         out[f"n_{d}"] = len(sub)
     return out
@@ -70,16 +78,16 @@ def pct(x: float) -> str:
 
 
 def format_table(summaries: list[dict]) -> str:
-    head = ("| Config | Model | n | EX (95% CI) | False success (95% CI) | Abstain | Failed "
-            "| Simple | Moderate | Challenging | Tokens/q | Steps/q | Sec/q |")
-    sep = "|" + " --- |" * 13
+    head = ("| Config | Model | n | EX (95% CI) | False success (95% CI) | Abstain | Abstained but right "
+            "| Failed | Simple | Moderate | Challenging | Tokens/q | Steps/q | Sec/q |")
+    sep = "|" + " --- |" * 14
     lines = [head, sep]
     for s in summaries:
         lines.append(
             f"| {s['config']} | {s['model']} | {s['n']} "
             f"| {pct(s['EX'])} ({pct(s['EX_ci'][0])}–{pct(s['EX_ci'][1])}) "
             f"| {pct(s['false_success'])} ({pct(s['false_success_ci'][0])}–{pct(s['false_success_ci'][1])}) "
-            f"| {pct(s['abstain'])} | {pct(s['failed'])} "
+            f"| {pct(s['abstain'])} | {pct(s['over_abstain'])} | {pct(s['failed'])} "
             f"| {pct(s['EX_simple'])} | {pct(s['EX_moderate'])} | {pct(s['EX_challenging'])} "
             f"| {s['tokens']:.0f} | {s['steps']:.1f} | {s['seconds']:.1f} |"
         )
