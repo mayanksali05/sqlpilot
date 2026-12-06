@@ -3,7 +3,7 @@
 A verifier-first agent harness for text-to-SQL, built from scratch to run on free LLMs.
 
 The question this project answers: **how much of an agent's accuracy comes from the harness
-rather than the model?** It runs four configurations on BIRD Mini-Dev (500 questions,
+rather than the model?** It runs four configurations on BIRD Mini-Dev (498 unique questions,
 11 SQLite databases) and measures what each harness component adds.
 
 ## Results
@@ -56,7 +56,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 19 tests, no model or API key needed
+pytest                          # 21 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
@@ -68,7 +68,7 @@ Laptop dev loop (Ollama; pick a small model that supports tool calling):
 ```bash
 ollama pull <model>
 python -m eval.run_bird --config eval/configs/A1.yaml --provider ollama --model <model> ^
-    --data data/MINIDEV/mini_dev_sqlite.json --db-root data/MINIDEV/dev_databases ^
+    --data data/minidev/MINIDEV/mini_dev_sqlite.json --db-root data/minidev/MINIDEV/dev_databases ^
     --split dev --limit 20
 ```
 
@@ -95,7 +95,7 @@ streamlit run viewer/app.py
 
 ## Evaluation rules
 
-- `--split dev` is 100 fixed questions for tuning. `--split test` is the other 400.
+- `--split dev` is 100 fixed questions for tuning. `--split test` is the other 398.
   Report numbers from `test` only.
 - Temperature 0. Prompts live in code, under version control.
 - Every number in this README comes from a committed file in `results/`.

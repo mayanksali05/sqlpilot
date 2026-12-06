@@ -2,7 +2,7 @@
 
 Example (laptop, Ollama):
     python -m eval.run_bird --config eval/configs/A1.yaml --provider ollama --model qwen3:4b \
-        --data data/MINIDEV/mini_dev_sqlite.json --db-root data/MINIDEV/dev_databases \
+        --data data/minidev/MINIDEV/mini_dev_sqlite.json --db-root data/minidev/MINIDEV/dev_databases \
         --split dev --limit 20
 
 Runs are resumable: question ids already in the output file are skipped, so a
@@ -14,7 +14,9 @@ import argparse
 import json
 import random
 import re
+import sys
 import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -29,10 +31,30 @@ SPLIT_SEED = 13     # fixed so the dev / test split never changes
 
 
 def load_items(data_path: str | Path) -> list[dict]:
+    """Load the question file, dropping exact duplicate rows.
+
+    The released mini_dev_sqlite.json repeats questions 137 and 138 word for word.
+    Kept in, each copy can land on a different side of the dev/test split, and two
+    result rows would share one question_id. A repeated id with different content
+    is a data error, so that raises instead of guessing which copy is right.
+    """
     with Path(data_path).open(encoding="utf-8") as f:
-        items = json.load(f)
+        raw = json.load(f)
+    items, seen = [], set()
+    for item in raw:
+        key = json.dumps(item, sort_keys=True, ensure_ascii=False)
+        if key not in seen:
+            seen.add(key)
+            items.append(item)
+    if len(items) < len(raw):
+        print(f"Dropped {len(raw) - len(items)} duplicate question rows; "
+              f"{len(items)} unique questions remain.", file=sys.stderr)
     for i, item in enumerate(items):
         item.setdefault("question_id", i)
+    counts = Counter(str(item["question_id"]) for item in items)
+    clashes = sorted(q for q, n in counts.items() if n > 1)
+    if clashes:
+        raise ValueError(f"question_id used by different questions: {', '.join(clashes)}")
     return items
 
 
