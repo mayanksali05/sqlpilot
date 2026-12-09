@@ -22,6 +22,8 @@ rather than the model?** It runs four configurations on BIRD Mini-Dev (498 uniqu
 - **False success**: the agent answered confidently and was wrong. The headline number.
 - **Abstained but right**: the verifier abstained although the SQL it held was correct. Shows how
   much accuracy the verifier gives up by being cautious.
+- **Gold SQL failed**: the dataset's own SQL failed to run (for example a timeout), so the row could not
+  be graded and counts as wrong. It should be 0%; the scorer prints a warning when it is not.
 
 ## How it works
 
@@ -59,7 +61,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 29 tests, no model or API key needed
+pytest                          # 33 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
@@ -80,6 +82,12 @@ default 120) and `--max-retries` (default 6). Thinking models such as `qwen3:4b`
 the thinking-only Qwen3-4B-Thinking-2507) spend reply tokens on reasoning, so give them a larger cap, or
 use the non-thinking `qwen3:4b-instruct`. The settings are stored on every result row, and resuming into
 a file made with different settings stops with an error.
+
+Small models sometimes type `final_answer("SELECT ...")` as text instead of calling the tool. The
+harness reads the SQL inside it (if SQLite can compile it) and treats it as the answer.
+
+On Kaggle, copy the databases from `/kaggle/input` to local disk before running. Reading SQLite
+straight from `/kaggle/input` was slow enough that both agent queries and gold queries timed out.
 
 Kaggle T4 (llama.cpp `llama-server` on port 8080, started in the same notebook):
 

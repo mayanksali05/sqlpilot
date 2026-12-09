@@ -72,15 +72,23 @@ def db_path(db_root: str | Path, db_id: str) -> Path:
     return Path(db_root) / db_id / f"{db_id}.sqlite"
 
 
+GOLD_FAILED = "gold SQL failed"
+
+
 def is_correct(db: Path, pred_sql: str | None, gold_sql: str, timeout_s: float = 30.0) -> tuple[bool, str]:
-    """Execution accuracy, BIRD style: the two result sets must be equal."""
-    if not pred_sql:
-        return False, "no prediction"
+    """Execution accuracy, BIRD style: the two result sets must be equal.
+
+    The gold SQL runs first, even with no prediction, so a row whose gold query
+    fails (e.g. a timeout on slow storage) is always marked "gold SQL failed".
+    Such a row cannot be graded; score.py counts it separately.
+    """
     box = SQLSandbox(db, timeout_s=timeout_s)
     try:
         _, gold = box.execute(gold_sql, max_rows=None)
     except Exception as e:
-        return False, f"gold SQL failed: {e}"
+        return False, f"{GOLD_FAILED}: {e}"
+    if not pred_sql:
+        return False, "no prediction"
     try:
         _, pred = box.execute(pred_sql, max_rows=None)
     except Exception as e:
@@ -145,12 +153,13 @@ def evaluate(model, cfg: AgentConfig, items: list[dict], db_root: str | Path, ou
             sql_correct, note = is_correct(db, result.sql, item["SQL"])
             row.update(result.to_dict())
             row.update(pred_sql=row.pop("sql"), sql_correct=sql_correct,
-                       correct=sql_correct and result.status == "answered", score_note=note)
+                       correct=sql_correct and result.status == "answered", score_note=note,
+                       gold_failed=note.startswith(GOLD_FAILED))
         except Exception as e:  # never let one question kill the run
             row.update(status="error", pred_sql=None, sql_correct=False, correct=False,
                        steps=0, prompt_tokens=0,
                        completion_tokens=0, seconds=0.0, revisions=0,
-                       detail=f"{type(e).__name__}: {e}", score_note="")
+                       detail=f"{type(e).__name__}: {e}", score_note="", gold_failed=False)
         with lock:
             with out_path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")

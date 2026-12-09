@@ -200,3 +200,45 @@ def test_settings_are_stored_and_a_mismatch_blocks_resume(db_root, data_file, tm
     # different settings: refuses to mix them into one file
     with pytest.raises(ValueError, match="different settings"):
         evaluate(FakeModel([]), cfg, q1, db_root, out, settings={"max_tokens": 4096})
+
+
+def test_extract_sql_reads_final_answer_typed_as_text(db_file):
+    box = SQLSandbox(db_file)
+    # seen from qwen3:4b-instruct: prose, then the tool call written out as text
+    reply = f'The query worked. The count is 1.\n\nfinal_answer("{GOOD}")'
+    assert extract_sql(reply, box) == GOOD
+    assert extract_sql(f"final_answer(sql='{WRONG};')", box) == WRONG
+    # a typed final_answer whose SQL does not compile is not taken
+    assert extract_sql('final_answer("SELECT nope FROM nowhere")', box) is None
+
+
+def test_loop_accepts_final_answer_typed_as_text(db_file):
+    model = FakeModel([tool_reply("run_sql", sql_args(GOOD), "c1"),
+                       ModelReply(content=f'The result is 1.\n\nfinal_answer("{GOOD}")')])
+    res = run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
+    assert res.status == "answered" and res.sql == GOOD and res.steps == 2
+
+
+def test_gold_sql_failure_is_flagged_and_counted(db_root, tmp_path):
+    items = [{"question_id": 1, "db_id": "school", "difficulty": "simple", "question": "q",
+              "evidence": "", "SQL": "SELECT no_such_column FROM schools"},
+             {"question_id": 2, "db_id": "school", "difficulty": "simple", "question": "q",
+              "evidence": "", "SQL": GOOD}]
+    out = tmp_path / "run.jsonl"
+    model = FakeModel([ModelReply(content=f"```sql\n{GOOD}\n```")] * 2)
+    evaluate(model, AgentConfig(name="A0", use_loop=False), items, db_root, out)
+    rows = {r["question_id"]: r for r in load(out)}
+    assert rows[1]["gold_failed"] is True and rows[1]["score_note"].startswith("gold SQL failed")
+    assert rows[2]["gold_failed"] is False and rows[2]["correct"] is True
+    s = summarize(list(rows.values()))
+    assert s["gold_failed"] == 0.5 and s["n_gold_failed"] == 1
+    assert "Gold SQL failed" in format_table([s])
+    # older files without the key are still caught through the note
+    old = {k: v for k, v in rows[1].items() if k != "gold_failed"}
+    assert summarize([old])["n_gold_failed"] == 1
+
+
+def test_gold_failure_is_reported_even_without_a_prediction(db_file):
+    from eval.run_bird import is_correct
+    ok, note = is_correct(db_file, None, "SELECT no_such_column FROM schools")
+    assert not ok and note.startswith("gold SQL failed")
