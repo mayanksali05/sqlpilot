@@ -185,3 +185,18 @@ def test_loop_nudges_on_prose_instead_of_answering(db_file):
     res = run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
     assert res.status == "answered" and res.sql == GOOD and res.steps == 2
     assert model.calls[1][-1]["role"] == "user" and "final_answer" in model.calls[1][-1]["content"]
+
+
+def test_settings_are_stored_and_a_mismatch_blocks_resume(db_root, data_file, tmp_path):
+    import pytest
+    q1 = load_items(data_file)[:1]
+    out = tmp_path / "run.jsonl"
+    cfg = AgentConfig(name="A0", use_loop=False)
+    model = FakeModel([ModelReply(content=f"```sql\n{GOOD}\n```")])
+    evaluate(model, cfg, q1, db_root, out, settings={"max_tokens": 1024})
+    assert load(out)[0]["settings"] == {"max_tokens": 1024}
+    # same settings: resumes and skips the finished question
+    assert evaluate(FakeModel([]), cfg, q1, db_root, out, settings={"max_tokens": 1024}) == 0
+    # different settings: refuses to mix them into one file
+    with pytest.raises(ValueError, match="different settings"):
+        evaluate(FakeModel([]), cfg, q1, db_root, out, settings={"max_tokens": 4096})

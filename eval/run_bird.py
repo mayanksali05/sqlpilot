@@ -18,6 +18,7 @@ import sys
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import asdict
 from pathlib import Path
 
 import yaml
@@ -87,20 +88,40 @@ def is_correct(db: Path, pred_sql: str | None, gold_sql: str, timeout_s: float =
     return set(pred) == set(gold), ""
 
 
-def done_ids(out_path: Path) -> set[str]:
+def done_rows(out_path: Path) -> list[dict]:
     if not out_path.exists():
-        return set()
+        return []
     with out_path.open(encoding="utf-8") as f:
-        return {str(json.loads(line)["question_id"]) for line in f if line.strip()}
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def done_ids(out_path: Path) -> set[str]:
+    return {str(r["question_id"]) for r in done_rows(out_path)}
+
+
+def _same(a: dict | None, b: dict | None) -> bool:
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
 def evaluate(model, cfg: AgentConfig, items: list[dict], db_root: str | Path, out_path: str | Path,
-             trace_path: str | Path | None = None, workers: int = 1, model_name: str = "") -> int:
-    """Run every item not already in out_path. Returns how many were run."""
+             trace_path: str | Path | None = None, workers: int = 1, model_name: str = "",
+             settings: dict | None = None) -> int:
+    """Run every item not already in out_path. Returns how many were run.
+
+    settings (reply cap, timeouts, agent config) are stored on every row. Resuming
+    into a file written with different settings raises, so one file never mixes
+    two setups and its numbers always mean one thing.
+    """
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    previous = done_rows(out_path)
+    clash = next((r for r in previous if not _same(r.get("settings"), settings)), None)
+    if clash is not None:
+        raise ValueError(
+            f"{out_path} holds results made with different settings "
+            f"({clash.get('settings')} vs {settings}). Pass --out to write a new file.")
     tracer = Tracer(trace_path)
-    finished = done_ids(out_path)
+    finished = {str(r["question_id"]) for r in previous}
     todo = [it for it in items if str(it["question_id"]) not in finished]
     lock = threading.Lock()
 
@@ -112,6 +133,7 @@ def evaluate(model, cfg: AgentConfig, items: list[dict], db_root: str | Path, ou
             "difficulty": item.get("difficulty", "unknown"),
             "config": cfg.name,
             "model": model_name,
+            "settings": settings,
         }
         try:
             box = SQLSandbox(db, timeout_s=cfg.sql_timeout_s, max_rows=cfg.max_rows)
@@ -158,22 +180,31 @@ def main() -> None:
     p.add_argument("--limit", type=int, default=None, help="Only the first N questions of the split")
     p.add_argument("--workers", type=int, default=1, help="Parallel questions (2-4 on a Kaggle T4)")
     p.add_argument("--out", default=None, help="Results JSONL (default: results/<config>_<model>_<split>.jsonl)")
+    p.add_argument("--max-tokens", type=int, default=1024,
+                   help="Reply cap per model call. Thinking models need more: their reasoning counts too")
+    p.add_argument("--request-timeout", type=float, default=120.0,
+                   help="Seconds before one model call is abandoned (slow hardware needs more)")
+    p.add_argument("--max-retries", type=int, default=6, help="Retries per model call on timeouts/rate limits")
     args = p.parse_args()
 
     from harness.models import ChatModel
 
     with open(args.config, encoding="utf-8") as f:
         cfg = AgentConfig.from_dict(yaml.safe_load(f))
-    model = ChatModel(args.provider, args.model, base_url=args.base_url)
+    model = ChatModel(args.provider, args.model, base_url=args.base_url, max_tokens=args.max_tokens,
+                      max_retries=args.max_retries, request_timeout_s=args.request_timeout)
+    settings = {"max_tokens": args.max_tokens, "request_timeout_s": args.request_timeout,
+                "max_retries": args.max_retries, "temperature": model.temperature, "agent": asdict(cfg)}
     items = split_items(load_items(args.data), args.split)
     if args.limit:
         items = items[: args.limit]
     tag = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{cfg.name}_{args.model}_{args.split}")
     out = Path(args.out) if args.out else Path("results") / f"{tag}.jsonl"
-    trace = Path("traces") / f"{tag}.jsonl"
+    # the trace follows --out, so two runs never append to one trace file
+    trace = Path("traces") / f"{out.stem if args.out else tag}.jsonl"
     print(f"Config {cfg.name} | {args.provider}:{args.model} | {len(items)} questions -> {out}")
     ran = evaluate(model, cfg, items, args.db_root, out, trace, args.workers,
-                   model_name=f"{args.provider}:{args.model}")
+                   model_name=f"{args.provider}:{args.model}", settings=settings)
     print(f"Done. Ran {ran} new questions. Score with: python -m eval.score {out}")
 
 

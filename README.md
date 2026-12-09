@@ -59,7 +59,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 28 tests, no model or API key needed
+pytest                          # 29 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
@@ -74,6 +74,12 @@ python -m eval.run_bird --config eval/configs/A1.yaml --provider ollama --model 
     --data data/minidev/MINIDEV/mini_dev_sqlite.json --db-root data/minidev/MINIDEV/dev_databases ^
     --split dev --limit 20
 ```
+
+Model settings: `--max-tokens` (reply cap, default 1024), `--request-timeout` (seconds per call,
+default 120) and `--max-retries` (default 6). Thinking models such as `qwen3:4b` (on Ollama this tag is
+the thinking-only Qwen3-4B-Thinking-2507) spend reply tokens on reasoning, so give them a larger cap, or
+use the non-thinking `qwen3:4b-instruct`. The settings are stored on every result row, and resuming into
+a file made with different settings stops with an error.
 
 Kaggle T4 (llama.cpp `llama-server` on port 8080, started in the same notebook):
 
