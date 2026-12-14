@@ -242,3 +242,14 @@ def test_gold_failure_is_reported_even_without_a_prediction(db_file):
     from eval.run_bird import is_correct
     ok, note = is_correct(db_file, None, "SELECT no_such_column FROM schools")
     assert not ok and note.startswith("gold SQL failed")
+
+
+def test_agent_prompt_says_which_schema_it_was_given(db_file):
+    from harness.loop import system_prompt
+    a1, a2 = AgentConfig(name="A1"), AgentConfig(name="A2", use_context=True, max_steps=6)
+    assert "full schema" in system_prompt(a1) and "at most 8 steps" in system_prompt(a1)
+    assert "most likely to matter" in system_prompt(a2) and "at most 6 steps" in system_prompt(a2)
+    assert "```sql" in system_prompt(AgentConfig(name="A0", use_loop=False))
+    model = FakeModel([tool_reply("final_answer", sql_args(GOOD))])
+    run_question(model, SQLSandbox(db_file), "q", "", a1)
+    assert model.calls[0][0] == {"role": "system", "content": system_prompt(a1)}

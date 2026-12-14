@@ -61,7 +61,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 33 tests, no model or API key needed
+pytest                          # 34 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
@@ -81,7 +81,8 @@ Model settings: `--max-tokens` (reply cap, default 1024), `--request-timeout` (s
 default 120) and `--max-retries` (default 6). Thinking models such as `qwen3:4b` (on Ollama this tag is
 the thinking-only Qwen3-4B-Thinking-2507) spend reply tokens on reasoning, so give them a larger cap, or
 use the non-thinking `qwen3:4b-instruct`. The settings are stored on every result row, and resuming into
-a file made with different settings stops with an error.
+a file made with different settings stops with an error. The settings include a hash of the system
+prompt (`prompt_sha`), so a prompt change also needs a new `--out` file.
 
 Small models sometimes type `final_answer("SELECT ...")` as text instead of calling the tool. The
 harness reads the SQL inside it (if SQLite can compile it) and treats it as the answer.

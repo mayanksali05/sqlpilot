@@ -11,6 +11,7 @@ Kaggle session that dies at hour 12 or a 429 from a free tier loses nothing.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from harness.loop import AgentConfig, run_question
+from harness.loop import AgentConfig, run_question, system_prompt
 from harness.tools import SQLSandbox
 from harness.tracing import Tracer
 
@@ -203,7 +204,9 @@ def main() -> None:
     model = ChatModel(args.provider, args.model, base_url=args.base_url, max_tokens=args.max_tokens,
                       max_retries=args.max_retries, request_timeout_s=args.request_timeout)
     settings = {"max_tokens": args.max_tokens, "request_timeout_s": args.request_timeout,
-                "max_retries": args.max_retries, "temperature": model.temperature, "agent": asdict(cfg)}
+                "max_retries": args.max_retries, "temperature": model.temperature, "agent": asdict(cfg),
+                # a prompt change counts as a different setup, so it cannot resume into an old file
+                "prompt_sha": hashlib.sha256(system_prompt(cfg).encode()).hexdigest()[:12]}
     items = split_items(load_items(args.data), args.split)
     if args.limit:
         items = items[: args.limit]
