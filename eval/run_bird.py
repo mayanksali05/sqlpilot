@@ -197,7 +197,10 @@ def main() -> None:
     p.add_argument("--max-retries", type=int, default=6, help="Retries per model call on timeouts/rate limits")
     args = p.parse_args()
 
+    from harness.env import load_env_file
     from harness.models import ChatModel
+
+    load_env_file()
 
     with open(args.config, encoding="utf-8") as f:
         cfg = AgentConfig.from_dict(yaml.safe_load(f))
