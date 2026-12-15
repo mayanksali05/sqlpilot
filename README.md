@@ -50,7 +50,7 @@ question + database
 | `harness/verifier.py` | Rule checks + LLM judge: pass, revise or abstain |
 | `harness/budget.py` | Step, token and time limits |
 | `harness/tracing.py` | JSONL trace of every model call, tool call and verdict |
-| `harness/models.py` | One OpenAI-style client for Ollama, llama.cpp, Groq, Gemini, OpenRouter |
+| `harness/models.py` | One OpenAI-style client for Ollama, llama.cpp, Groq, Gemini, OpenRouter, Nebius |
 | `eval/run_bird.py` | Resumable benchmark runner |
 | `eval/score.py` | Ablation table with bootstrap 95% confidence intervals |
 | `viewer/app.py` | Streamlit trace viewer |

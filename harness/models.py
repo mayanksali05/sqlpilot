@@ -1,7 +1,7 @@
 """Model clients.
 
 Every provider we use speaks the OpenAI chat-completions API, so one client
-with a swappable base_url covers Ollama, llama.cpp, Groq, Gemini and OpenRouter.
+with a swappable base_url covers Ollama, llama.cpp, Groq, Gemini, OpenRouter and Nebius.
 FakeModel returns scripted replies so the harness can be tested without tokens.
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ PROVIDERS: dict[str, tuple[str, str | None]] = {
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "GEMINI_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
+    "nebius": ("https://api.tokenfactory.nebius.com/v1/", "NEBIUS_API_KEY"),
 }
 
 

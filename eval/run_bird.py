@@ -181,7 +181,7 @@ def evaluate(model, cfg: AgentConfig, items: list[dict], db_root: str | Path, ou
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", required=True, help="YAML file in eval/configs/")
-    p.add_argument("--provider", required=True, help="ollama | llamacpp | groq | gemini | openrouter")
+    p.add_argument("--provider", required=True, help="ollama | llamacpp | groq | gemini | openrouter | nebius")
     p.add_argument("--model", required=True, help="Model id as the provider names it")
     p.add_argument("--base-url", default=None, help="Override the provider's base URL")
     p.add_argument("--data", required=True, help="Path to mini_dev_sqlite.json")
