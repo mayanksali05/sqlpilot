@@ -254,3 +254,20 @@ def test_system_prompt_covers_every_prompt_a_config_uses(db_file):
     model = FakeModel([tool_reply("final_answer", sql_args(GOOD))])
     run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
     assert model.calls[0][0] == {"role": "system", "content": AGENT_SYSTEM}
+
+
+def test_extract_sql_reads_a_json_sql_reply(db_file):
+    box = SQLSandbox(db_file)
+    # seen from gpt-oss-120b on Nebius: final_answer's arguments written as text
+    assert extract_sql(json.dumps({"sql": GOOD + ";"}, indent=2), box) == GOOD
+    assert extract_sql(f"```json\n{json.dumps({'sql': GOOD})}\n```", box) == GOOD
+    # SQL that does not compile, or JSON without a sql string, is not taken
+    assert extract_sql('{"sql": "SELECT nope FROM nowhere"}', box) is None
+    assert extract_sql('{"answer": 1}', box) is None
+
+
+def test_loop_accepts_a_json_sql_reply(db_file):
+    model = FakeModel([tool_reply("run_sql", sql_args(GOOD), "c1"),
+                       ModelReply(content=json.dumps({"sql": GOOD}, indent=2))])
+    res = run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
+    assert res.status == "answered" and res.sql == GOOD and res.steps == 2

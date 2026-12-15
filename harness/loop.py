@@ -10,6 +10,7 @@ One function, run_question, covers all four ablation configs:
 from __future__ import annotations
 
 import ast
+import json
 import re
 from dataclasses import asdict, dataclass
 
@@ -102,9 +103,34 @@ def _text_final_answer(text: str, sandbox: SQLSandbox | None) -> str | None:
     return None
 
 
+def _json_sql(text: str, sandbox: SQLSandbox | None) -> str | None:
+    """The SQL in a reply that is only a JSON object like {"sql": "SELECT ..."}, if it compiles.
+
+    gpt-oss-120b sometimes writes final_answer's arguments as text instead of
+    calling the tool. A ```json fence around the object is allowed.
+    """
+    body = text.strip()
+    fence = re.fullmatch(r"```(?:json)?\s*(.*?)```", body, flags=re.DOTALL | re.IGNORECASE)
+    if fence:
+        body = fence.group(1).strip()
+    if not body.startswith("{"):
+        return None
+    try:
+        obj = json.loads(body)
+    except ValueError:
+        return None
+    sql = obj.get("sql") if isinstance(obj, dict) else None
+    if not isinstance(sql, str):
+        return None
+    sql = sql.strip().rstrip(";").strip()
+    if sql and (sandbox is None or not sandbox.compile_error(sql)):
+        return sql
+    return None
+
+
 def extract_sql(text: str, sandbox: SQLSandbox | None = None) -> str | None:
-    """Find a SQL query in free text: a ```sql block first, then final_answer("...")
-    written as text, else a bare SELECT/WITH.
+    """Find a SQL query in free text: a {"sql": "..."} JSON reply first, then a ```sql
+    block, then final_answer("...") written as text, else a bare SELECT/WITH.
 
     Some models type the tool call out instead of making it, e.g.
     'The result is 1.0. final_answer("SELECT ...")'. That is a deliberate answer, so
@@ -117,6 +143,9 @@ def extract_sql(text: str, sandbox: SQLSandbox | None = None) -> str | None:
     followed by a real query still finds the query. Fenced blocks are taken as the
     model's deliberate answer.
     """
+    as_json = _json_sql(text, sandbox)
+    if as_json:
+        return as_json
     block = re.search(r"```(?:sql|sqlite)?\s*(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
     if block and block.group(1).strip():
         return block.group(1).strip().rstrip(";").strip()
