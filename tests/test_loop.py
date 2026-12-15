@@ -244,12 +244,13 @@ def test_gold_failure_is_reported_even_without_a_prediction(db_file):
     assert not ok and note.startswith("gold SQL failed")
 
 
-def test_agent_prompt_says_which_schema_it_was_given(db_file):
-    from harness.loop import system_prompt
-    a1, a2 = AgentConfig(name="A1"), AgentConfig(name="A2", use_context=True, max_steps=6)
-    assert "full schema" in system_prompt(a1) and "at most 8 steps" in system_prompt(a1)
-    assert "most likely to matter" in system_prompt(a2) and "at most 6 steps" in system_prompt(a2)
-    assert "```sql" in system_prompt(AgentConfig(name="A0", use_loop=False))
+def test_system_prompt_covers_every_prompt_a_config_uses(db_file):
+    from harness.loop import AGENT_SYSTEM, ONE_SHOT_SYSTEM, system_prompt
+    from harness.verifier import JUDGE_SYSTEM
+    assert system_prompt(AgentConfig(name="A0", use_loop=False)) == ONE_SHOT_SYSTEM
+    assert system_prompt(AgentConfig(name="A1")) == AGENT_SYSTEM
+    a3 = system_prompt(AgentConfig(name="A3", use_context=True, use_verifier=True))
+    assert AGENT_SYSTEM in a3 and JUDGE_SYSTEM in a3
     model = FakeModel([tool_reply("final_answer", sql_args(GOOD))])
-    run_question(model, SQLSandbox(db_file), "q", "", a1)
-    assert model.calls[0][0] == {"role": "system", "content": system_prompt(a1)}
+    run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
+    assert model.calls[0][0] == {"role": "system", "content": AGENT_SYSTEM}

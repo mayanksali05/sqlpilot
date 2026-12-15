@@ -17,37 +17,33 @@ from .budget import Budget
 from .context import compact_history, full_schema, select_schema
 from .tools import SQLSandbox, dispatch, parse_args, tool_specs
 from .tracing import NULL_TRACER, Tracer
-from .verifier import verify
+from .verifier import JUDGE_SYSTEM, verify
 
 ONE_SHOT_SYSTEM = (
     "You are an expert SQLite analyst. Write one SQLite query that answers the question. "
     "Return only the SQL inside a ```sql code block, with no explanation."
 )
 
-# The agent prompt says what schema it was given, so it does not spend its steps
-# re-reading it: on dev, the old "inspect tables first" prompt made 73% of tool
-# calls schema lookups, and every step-limit failure ran out while exploring.
-_SCHEMA_FULL = ("The message already contains the full schema: every table and column. "
-                "Do not call list_tables or describe_table to read it again.")
-_SCHEMA_PART = ("The message contains the schema of the tables most likely to matter. "
-                "Use list_tables or describe_table only if a table you need is missing.")
-
-
-def agent_system(cfg: "AgentConfig") -> str:
-    return (
-        "You are an expert SQLite analyst. Answer the question by writing one SQLite query.\n"
-        f"{_SCHEMA_PART if cfg.use_context else _SCHEMA_FULL}\n"
-        "Work in steps using the tools:\n"
-        "- Write a query from the schema and test it with run_sql. Read the result or the error.\n"
-        "- Use sample_rows only to check how values look (spelling, format, codes).\n"
-        "- As soon as a result answers the question, call the final_answer tool with that query.\n"
-        f"Return only the columns the question asks for. You have at most {cfg.max_steps} steps."
-    )
+# Tried on dev (2026-12-15): telling the agent "the full schema is already given,
+# do not call list_tables / describe_table" did not cut exploring (sample_rows
+# went up instead) and scored 46-47% vs 49% for this prompt, so this one stays.
+AGENT_SYSTEM = (
+    "You are an expert SQLite analyst. Answer the question by writing one SQLite query.\n"
+    "Work in steps using the tools:\n"
+    "- Inspect tables and sample values before you rely on a column.\n"
+    "- Test your query with run_sql and read the result or the error.\n"
+    "- When the result looks right, call final_answer with the final query.\n"
+    "Return only the columns the question asks for. You have a limited number of steps."
+)
 
 
 def system_prompt(cfg: "AgentConfig") -> str:
-    """The system prompt a config runs with (stored, hashed, in each result row's settings)."""
-    return agent_system(cfg) if cfg.use_loop else ONE_SHOT_SYSTEM
+    """Every prompt a config runs with, joined (hashed into each result row's settings):
+    the one-shot or agent prompt, plus the judge prompt when the verifier is on."""
+    prompts = [AGENT_SYSTEM if cfg.use_loop else ONE_SHOT_SYSTEM]
+    if cfg.use_verifier:
+        prompts.append(JUDGE_SYSTEM)
+    return "\n\n".join(prompts)
 
 
 @dataclass
@@ -171,7 +167,7 @@ def run_question(model, sandbox: SQLSandbox, question: str, evidence: str = "",
             return finish("answered" if sql else "error", sql, detail="" if sql else "no SQL in reply")
 
         # ---- A1-A3: agent loop -------------------------------------------
-        messages = [{"role": "system", "content": agent_system(cfg)},
+        messages = [{"role": "system", "content": AGENT_SYSTEM},
                     {"role": "user", "content": user}]
         specs = tool_specs()
         revisions = 0
