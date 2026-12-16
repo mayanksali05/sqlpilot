@@ -10,6 +10,9 @@ Metrics per file:
   over_abstain   abstained although the SQL it held was correct / all questions
                  (the price of the verifier being too cautious)
   failed         ran out of budget or crashed / all questions
+  gold_failed    the dataset's own (gold) SQL failed to run, so the row could not be
+                 graded and counts as wrong / all questions. Should be 0; if not,
+                 the numbers are too low (often slow disk: copy the databases locally)
   tokens, steps, seconds   mean cost per question
 Each rate comes with a bootstrap 95% confidence interval.
 """
@@ -18,6 +21,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +54,10 @@ def summarize(rows: list[dict]) -> dict:
     sql_correct = np.array([bool(r.get("sql_correct", False)) for r in rows], dtype=float)
     over_abstain = abstained * sql_correct
     failed = np.array([r["status"] in ("budget", "error") for r in rows], dtype=float)
+    # older files have no gold_failed key, only the note
+    gold_failed = np.array([bool(r.get("gold_failed")) or
+                            str(r.get("score_note", "")).startswith("gold SQL failed")
+                            for r in rows], dtype=float)
     out = {
         "config": rows[0].get("config", "?") if rows else "?",
         "model": rows[0].get("model", "?") if rows else "?",
@@ -61,6 +69,8 @@ def summarize(rows: list[dict]) -> dict:
         "abstain": abstained.mean() if n else float("nan"),
         "over_abstain": over_abstain.mean() if n else float("nan"),
         "failed": failed.mean() if n else float("nan"),
+        "gold_failed": gold_failed.mean() if n else float("nan"),
+        "n_gold_failed": int(gold_failed.sum()),
         "tokens": float(np.mean([r["prompt_tokens"] + r["completion_tokens"] for r in rows])) if n else 0.0,
         "steps": float(np.mean([r["steps"] for r in rows])) if n else 0.0,
         "seconds": float(np.mean([r["seconds"] for r in rows])) if n else 0.0,
@@ -79,15 +89,15 @@ def pct(x: float) -> str:
 
 def format_table(summaries: list[dict]) -> str:
     head = ("| Config | Model | n | EX (95% CI) | False success (95% CI) | Abstain | Abstained but right "
-            "| Failed | Simple | Moderate | Challenging | Tokens/q | Steps/q | Sec/q |")
-    sep = "|" + " --- |" * 14
+            "| Failed | Gold SQL failed | Simple | Moderate | Challenging | Tokens/q | Steps/q | Sec/q |")
+    sep = "|" + " --- |" * 15
     lines = [head, sep]
     for s in summaries:
         lines.append(
             f"| {s['config']} | {s['model']} | {s['n']} "
             f"| {pct(s['EX'])} ({pct(s['EX_ci'][0])}–{pct(s['EX_ci'][1])}) "
             f"| {pct(s['false_success'])} ({pct(s['false_success_ci'][0])}–{pct(s['false_success_ci'][1])}) "
-            f"| {pct(s['abstain'])} | {pct(s['over_abstain'])} | {pct(s['failed'])} "
+            f"| {pct(s['abstain'])} | {pct(s['over_abstain'])} | {pct(s['failed'])} | {pct(s['gold_failed'])} "
             f"| {pct(s['EX_simple'])} | {pct(s['EX_moderate'])} | {pct(s['EX_challenging'])} "
             f"| {s['tokens']:.0f} | {s['steps']:.1f} | {s['seconds']:.1f} |"
         )
@@ -115,6 +125,11 @@ def main() -> None:
     args = p.parse_args()
     summaries = [summarize(load(f)) for f in args.files]
     print(format_table(summaries))
+    for f, s in zip(args.files, summaries):
+        if s["n_gold_failed"]:
+            print(f"WARNING: {f}: {s['n_gold_failed']} row(s) could not be graded because the gold "
+                  "SQL failed (see score_note). Their EX counts as 0, so this table is too low.",
+                  file=sys.stderr)
     if args.csv:
         write_csv(summaries, args.csv)
         print(f"\nWrote {args.csv}")

@@ -9,6 +9,7 @@ One function, run_question, covers all four ablation configs:
 """
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import asdict, dataclass
 
@@ -70,8 +71,32 @@ class RunResult:
         return asdict(self)
 
 
+# final_answer("...") / final_answer(sql='...') typed as text instead of called as a tool
+_TEXT_FINAL_ANSWER = re.compile(
+    r"""final_answer\s*\(\s*(?:sql\s*=\s*)?("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*\)""",
+    re.DOTALL)
+
+
+def _text_final_answer(text: str, sandbox: SQLSandbox | None) -> str | None:
+    """The SQL inside the last final_answer("...") written as plain text, if it compiles."""
+    for m in reversed(list(_TEXT_FINAL_ANSWER.finditer(text))):
+        try:
+            sql = ast.literal_eval(m.group(1))
+        except (ValueError, SyntaxError):
+            continue
+        sql = sql.strip().rstrip(";").strip()
+        if sql and (sandbox is None or not sandbox.compile_error(sql)):
+            return sql
+    return None
+
+
 def extract_sql(text: str, sandbox: SQLSandbox | None = None) -> str | None:
-    """Find a SQL query in free text: a ```sql block first, else a bare SELECT/WITH.
+    """Find a SQL query in free text: a ```sql block first, then final_answer("...")
+    written as text, else a bare SELECT/WITH.
+
+    Some models type the tool call out instead of making it, e.g.
+    'The result is 1.0. final_answer("SELECT ...")'. That is a deliberate answer, so
+    the quoted SQL is used (if it compiles, when a sandbox is given).
 
     A bare match is a guess: prose like "I'll select the columns from schools" also
     starts with "select". So a bare match stops at the first blank line (where
@@ -83,6 +108,9 @@ def extract_sql(text: str, sandbox: SQLSandbox | None = None) -> str | None:
     block = re.search(r"```(?:sql|sqlite)?\s*(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
     if block and block.group(1).strip():
         return block.group(1).strip().rstrip(";").strip()
+    typed = _text_final_answer(text, sandbox)
+    if typed:
+        return typed
     for start in re.finditer(r"\b(?:SELECT|WITH)\b", text, flags=re.IGNORECASE):
         sql = re.split(r"\n\s*\n", text[start.start():], maxsplit=1)[0].strip().rstrip(";").strip()
         if sandbox is None or not sandbox.compile_error(sql):
