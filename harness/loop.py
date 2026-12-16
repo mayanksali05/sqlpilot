@@ -71,7 +71,7 @@ class AgentConfig:
 
 @dataclass
 class RunResult:
-    status: str                 # answered | abstained | budget | error
+    status: str                 # answered | abstained | budget | error (A3: budget after a "revise" is abstained)
     sql: str | None = None
     steps: int = 0
     prompt_tokens: int = 0
@@ -201,10 +201,18 @@ def run_question(model, sandbox: SQLSandbox, question: str, evidence: str = "",
         specs = tool_specs()
         revisions = 0
         last_sql: str | None = None
+        last_verdict: str | None = None      # A3: the verifier's most recent verdict
+        last_reason = ""
 
         while True:
             spent = budget.exceeded()
             if spent:
+                # A3: the verifier rejected the answer and the agent ran out while fixing
+                # it, so the harness is withholding an answer, not just out of budget.
+                if cfg.use_verifier and last_verdict == "revise":
+                    return finish("abstained", last_sql, revisions,
+                                  f"verifier asked for a fix ({last_reason}), "
+                                  f"then the {spent} ran out")
                 return finish("budget", last_sql, revisions, spent)
 
             view = compact_history(messages, cfg.keep_last_messages) if cfg.use_context else messages
@@ -246,6 +254,7 @@ def run_question(model, sandbox: SQLSandbox, question: str, evidence: str = "",
             budget.charge(verdict.prompt_tokens, verdict.completion_tokens, step=False)
             tracer.log("verdict", qid=qid, step=budget.steps, verdict=verdict.verdict,
                        reason=verdict.reason, issues=verdict.issues, used_judge=verdict.used_judge)
+            last_verdict, last_reason = verdict.verdict, verdict.reason
             if verdict.verdict == "pass":
                 return finish("answered", final_sql, revisions)
             if verdict.verdict == "abstain":

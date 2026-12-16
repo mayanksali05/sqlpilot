@@ -97,6 +97,35 @@ def test_a3_abstains_when_revisions_run_out(db_file):
     assert res.status == "abstained" and res.revisions == 1
 
 
+def test_a3_budget_after_revise_is_abstained(db_file):
+    # the verifier asks for a fix, then the agent runs out of steps while fixing it
+    model = FakeModel([
+        tool_reply("final_answer", sql_args(WRONG), "c1"),
+        ModelReply(content='{"verdict": "revise", "reason": "Missing the Kent filter."}'),
+        tool_reply("run_sql", sql_args(WRONG), "c2"),
+        tool_reply("list_tables", "{}", "c3"),
+    ])
+    cfg = AgentConfig(name="A3", use_verifier=True, max_steps=3)
+    res = run_question(model, SQLSandbox(db_file), "q", "", cfg)
+    assert res.status == "abstained" and res.revisions == 1 and res.steps == 3
+    assert "verifier asked for a fix" in res.detail and "step limit" in res.detail
+    assert "Missing the Kent filter." in res.detail
+
+
+def test_a3_budget_before_any_verdict_stays_budget(db_file):
+    model = FakeModel([tool_reply("list_tables", "{}", f"c{i}") for i in range(10)])
+    cfg = AgentConfig(name="A3", use_verifier=True, max_steps=3)
+    res = run_question(model, SQLSandbox(db_file), "q", "", cfg)
+    assert res.status == "budget" and res.revisions == 0 and res.detail == "step limit (3)"
+
+
+def test_a1_budget_is_unchanged_by_the_a3_rule(db_file):
+    # A1 has no verifier, so running out of steps is still "budget"
+    model = FakeModel([tool_reply("run_sql", sql_args(WRONG), f"c{i}") for i in range(10)])
+    res = run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1", max_steps=3))
+    assert res.status == "budget" and res.sql == WRONG and res.detail == "step limit (3)"
+
+
 def test_parse_judge():
     assert parse_judge('Sure! {"verdict": "REVISE", "reason": "x"}') == ("revise", "x")
     assert parse_judge("no json here")[0] == "pass"

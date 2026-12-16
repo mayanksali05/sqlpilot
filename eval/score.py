@@ -6,10 +6,11 @@ Metrics per file:
   EX             execution accuracy: answered AND correct / all questions
                  (an abstained or out-of-budget run never earns EX credit)
   false_success  answered confidently but wrong / all questions  (the headline number)
-  abstain        verifier declined to answer / all questions
+  abstain        verifier declined to answer / all questions (in A3 this includes
+                 running out of budget after the verifier asked for a fix)
   over_abstain   abstained although the SQL it held was correct / all questions
                  (the price of the verifier being too cautious)
-  failed         ran out of budget or crashed / all questions
+  failed         ran out of budget (with no verifier "revise" pending) or crashed / all questions
   gold_failed    the dataset's own (gold) SQL failed to run, so the row could not be
                  graded and counts as wrong / all questions. Should be 0; if not,
                  the numbers are too low (often slow disk: copy the databases locally)

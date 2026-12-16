@@ -20,6 +20,10 @@ rather than the model?** It runs four configurations on BIRD Mini-Dev (498 uniqu
 - **EX** (execution accuracy): the agent answered (did not abstain or run out of budget) and its SQL
   returns the same rows as the gold SQL.
 - **False success**: the agent answered confidently and was wrong. The headline number.
+- **Abstain**: the verifier withheld an answer. In A3 this includes runs where the verifier asked
+  for a fix and the agent then ran out of steps, tokens or time before fixing it.
+- **Failed**: the run ran out of budget before the verifier gave any verdict (or before the agent
+  answered, in A0-A2), or crashed.
 - **Abstained but right**: the verifier abstained although the SQL it held was correct. Shows how
   much accuracy the verifier gives up by being cautious.
 - **Gold SQL failed**: the dataset's own SQL failed to run (for example a timeout), so the row could not
@@ -61,7 +65,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 34 tests, no model or API key needed
+pytest                          # 43 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
