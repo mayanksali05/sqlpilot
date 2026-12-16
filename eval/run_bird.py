@@ -11,6 +11,7 @@ Kaggle session that dies at hour 12 or a 429 from a free tier loses nothing.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from harness.loop import AgentConfig, run_question
+from harness.loop import AgentConfig, run_question, system_prompt
 from harness.tools import SQLSandbox
 from harness.tracing import Tracer
 
@@ -180,7 +181,7 @@ def evaluate(model, cfg: AgentConfig, items: list[dict], db_root: str | Path, ou
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", required=True, help="YAML file in eval/configs/")
-    p.add_argument("--provider", required=True, help="ollama | llamacpp | groq | gemini | openrouter")
+    p.add_argument("--provider", required=True, help="ollama | llamacpp | groq | gemini | openrouter | nebius")
     p.add_argument("--model", required=True, help="Model id as the provider names it")
     p.add_argument("--base-url", default=None, help="Override the provider's base URL")
     p.add_argument("--data", required=True, help="Path to mini_dev_sqlite.json")
@@ -196,14 +197,19 @@ def main() -> None:
     p.add_argument("--max-retries", type=int, default=6, help="Retries per model call on timeouts/rate limits")
     args = p.parse_args()
 
+    from harness.env import load_env_file
     from harness.models import ChatModel
+
+    load_env_file()
 
     with open(args.config, encoding="utf-8") as f:
         cfg = AgentConfig.from_dict(yaml.safe_load(f))
     model = ChatModel(args.provider, args.model, base_url=args.base_url, max_tokens=args.max_tokens,
                       max_retries=args.max_retries, request_timeout_s=args.request_timeout)
     settings = {"max_tokens": args.max_tokens, "request_timeout_s": args.request_timeout,
-                "max_retries": args.max_retries, "temperature": model.temperature, "agent": asdict(cfg)}
+                "max_retries": args.max_retries, "temperature": model.temperature, "agent": asdict(cfg),
+                # a prompt change counts as a different setup, so it cannot resume into an old file
+                "prompt_sha": hashlib.sha256(system_prompt(cfg).encode()).hexdigest()[:12]}
     items = split_items(load_items(args.data), args.split)
     if args.limit:
         items = items[: args.limit]

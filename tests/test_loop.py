@@ -242,3 +242,32 @@ def test_gold_failure_is_reported_even_without_a_prediction(db_file):
     from eval.run_bird import is_correct
     ok, note = is_correct(db_file, None, "SELECT no_such_column FROM schools")
     assert not ok and note.startswith("gold SQL failed")
+
+
+def test_system_prompt_covers_every_prompt_a_config_uses(db_file):
+    from harness.loop import AGENT_SYSTEM, ONE_SHOT_SYSTEM, system_prompt
+    from harness.verifier import JUDGE_SYSTEM
+    assert system_prompt(AgentConfig(name="A0", use_loop=False)) == ONE_SHOT_SYSTEM
+    assert system_prompt(AgentConfig(name="A1")) == AGENT_SYSTEM
+    a3 = system_prompt(AgentConfig(name="A3", use_context=True, use_verifier=True))
+    assert AGENT_SYSTEM in a3 and JUDGE_SYSTEM in a3
+    model = FakeModel([tool_reply("final_answer", sql_args(GOOD))])
+    run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
+    assert model.calls[0][0] == {"role": "system", "content": AGENT_SYSTEM}
+
+
+def test_extract_sql_reads_a_json_sql_reply(db_file):
+    box = SQLSandbox(db_file)
+    # seen from gpt-oss-120b on Nebius: final_answer's arguments written as text
+    assert extract_sql(json.dumps({"sql": GOOD + ";"}, indent=2), box) == GOOD
+    assert extract_sql(f"```json\n{json.dumps({'sql': GOOD})}\n```", box) == GOOD
+    # SQL that does not compile, or JSON without a sql string, is not taken
+    assert extract_sql('{"sql": "SELECT nope FROM nowhere"}', box) is None
+    assert extract_sql('{"answer": 1}', box) is None
+
+
+def test_loop_accepts_a_json_sql_reply(db_file):
+    model = FakeModel([tool_reply("run_sql", sql_args(GOOD), "c1"),
+                       ModelReply(content=json.dumps({"sql": GOOD}, indent=2))])
+    res = run_question(model, SQLSandbox(db_file), "q", "", AgentConfig(name="A1"))
+    assert res.status == "answered" and res.sql == GOOD and res.steps == 2

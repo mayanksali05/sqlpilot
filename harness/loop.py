@@ -10,6 +10,7 @@ One function, run_question, covers all four ablation configs:
 from __future__ import annotations
 
 import ast
+import json
 import re
 from dataclasses import asdict, dataclass
 
@@ -17,13 +18,16 @@ from .budget import Budget
 from .context import compact_history, full_schema, select_schema
 from .tools import SQLSandbox, dispatch, parse_args, tool_specs
 from .tracing import NULL_TRACER, Tracer
-from .verifier import verify
+from .verifier import JUDGE_SYSTEM, verify
 
 ONE_SHOT_SYSTEM = (
     "You are an expert SQLite analyst. Write one SQLite query that answers the question. "
     "Return only the SQL inside a ```sql code block, with no explanation."
 )
 
+# Tried on dev (2026-12-15): telling the agent "the full schema is already given,
+# do not call list_tables / describe_table" did not cut exploring (sample_rows
+# went up instead) and scored 46-47% vs 49% for this prompt, so this one stays.
 AGENT_SYSTEM = (
     "You are an expert SQLite analyst. Answer the question by writing one SQLite query.\n"
     "Work in steps using the tools:\n"
@@ -32,6 +36,15 @@ AGENT_SYSTEM = (
     "- When the result looks right, call final_answer with the final query.\n"
     "Return only the columns the question asks for. You have a limited number of steps."
 )
+
+
+def system_prompt(cfg: "AgentConfig") -> str:
+    """Every prompt a config runs with, joined (hashed into each result row's settings):
+    the one-shot or agent prompt, plus the judge prompt when the verifier is on."""
+    prompts = [AGENT_SYSTEM if cfg.use_loop else ONE_SHOT_SYSTEM]
+    if cfg.use_verifier:
+        prompts.append(JUDGE_SYSTEM)
+    return "\n\n".join(prompts)
 
 
 @dataclass
@@ -90,9 +103,34 @@ def _text_final_answer(text: str, sandbox: SQLSandbox | None) -> str | None:
     return None
 
 
+def _json_sql(text: str, sandbox: SQLSandbox | None) -> str | None:
+    """The SQL in a reply that is only a JSON object like {"sql": "SELECT ..."}, if it compiles.
+
+    gpt-oss-120b sometimes writes final_answer's arguments as text instead of
+    calling the tool. A ```json fence around the object is allowed.
+    """
+    body = text.strip()
+    fence = re.fullmatch(r"```(?:json)?\s*(.*?)```", body, flags=re.DOTALL | re.IGNORECASE)
+    if fence:
+        body = fence.group(1).strip()
+    if not body.startswith("{"):
+        return None
+    try:
+        obj = json.loads(body)
+    except ValueError:
+        return None
+    sql = obj.get("sql") if isinstance(obj, dict) else None
+    if not isinstance(sql, str):
+        return None
+    sql = sql.strip().rstrip(";").strip()
+    if sql and (sandbox is None or not sandbox.compile_error(sql)):
+        return sql
+    return None
+
+
 def extract_sql(text: str, sandbox: SQLSandbox | None = None) -> str | None:
-    """Find a SQL query in free text: a ```sql block first, then final_answer("...")
-    written as text, else a bare SELECT/WITH.
+    """Find a SQL query in free text: a {"sql": "..."} JSON reply first, then a ```sql
+    block, then final_answer("...") written as text, else a bare SELECT/WITH.
 
     Some models type the tool call out instead of making it, e.g.
     'The result is 1.0. final_answer("SELECT ...")'. That is a deliberate answer, so
@@ -105,6 +143,9 @@ def extract_sql(text: str, sandbox: SQLSandbox | None = None) -> str | None:
     followed by a real query still finds the query. Fenced blocks are taken as the
     model's deliberate answer.
     """
+    as_json = _json_sql(text, sandbox)
+    if as_json:
+        return as_json
     block = re.search(r"```(?:sql|sqlite)?\s*(.*?)```", text, flags=re.DOTALL | re.IGNORECASE)
     if block and block.group(1).strip():
         return block.group(1).strip().rstrip(";").strip()
