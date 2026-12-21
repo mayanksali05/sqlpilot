@@ -8,14 +8,29 @@ rather than the model?** It runs four configurations on BIRD Mini-Dev (498 uniqu
 
 ## Results
 
-> No results yet. This table is filled in from `python -m eval.score` output only.
+Test split (398 held-out questions), `qwen3:4b-instruct` on Ollama, harness at commit `95d54e6`.
+The table is `python -m eval.score results/A?_qwen3-4b-instruct_test.jsonl` output; brackets are
+95% bootstrap confidence intervals.
 
-| Config | What it adds | EX | False success | Abstain | Tokens/q |
-| --- | --- | --- | --- | --- | --- |
-| A0 | One-shot SQL, full schema | | | | |
-| A1 | Agent loop + tools | | | | |
-| A2 | + context manager | | | | |
-| A3 | + verifier | | | | |
+| Config | What it adds | EX | False success | Abstain | Abstained but right | Failed | Gold SQL failed | Tokens/q |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A0 | One-shot SQL, full schema | 46.2% (41.2–50.8) | 53.8% (49.2–58.8) | 0.0% | 0.0% | 0.0% | 0.5% | 993 |
+| A1 | Agent loop + tools | 49.0% (44.0–53.8) | 40.5% (35.7–45.2) | 0.0% | 0.0% | 10.6% | 0.5% | 11,543 |
+| A2 | + context manager | 49.2% (44.5–54.0) | 38.2% (33.7–43.0) | 0.0% | 0.0% | 12.6% | 0.5% | 16,947 |
+| A3 | + verifier | 47.0% (41.7–51.8) | 28.4% (24.4–33.2) | 19.8% | 5.5% | 4.8% | 0.5% | 20,715 |
+
+The 0.5% gold SQL failures are two questions (q518, q701) whose gold query timed out on Kaggle but
+runs in under 2 s locally. Graded locally ([results/TEST_RUN_NOTES.md](results/TEST_RUN_NOTES.md)),
+EX becomes 46.5% / 49.2% / 49.7% / 47.0% and false success 53.5% / 40.2% / 37.7% / 28.4%
+for A0 / A1 / A2 / A3. The comparisons below use these local grades. Each is the same 398 questions
+under two configs (paired bootstrap, 95% CI):
+
+- **The verifier (A3 vs A2)** cuts false success by 9.3 points (−13.3 to −5.5). EX changes by
+  −2.8 points (−6.5 to +1.0), so any accuracy cost is not clear at this sample size.
+- **The context manager (A2 vs A1)** makes no clear difference (EX +0.5, false success −2.5, both
+  intervals include 0) and uses 47% more tokens per question.
+- **The agent loop (A1 vs A0)** cuts false success by 13.3 points (−18.1 to −8.8), partly because
+  some runs now end on the budget instead of giving a wrong answer; its EX gain (+2.8) is not clear.
 
 - **EX** (execution accuracy): the agent answered (did not abstain or run out of budget) and its SQL
   returns the same rows as the gold SQL.
