@@ -22,3 +22,10 @@ them as wrong. Run locally, the same gold queries finish in 1.4 s and 0.7 s. Gra
 So the raw table's EX is too low by 0.25 pts for A0 and A1 (one question each) and by 0.5 pts for
 A2 (two questions); false success is too high by the same amounts. A3 does not change, because it
 abstained on both. The result files are left exactly as Kaggle wrote them.
+
+## First answers, for the verifier's own effect
+
+`A3_qwen3-4b-instruct_test_first_answers.jsonl` holds the first SQL that A3 submitted to the verifier
+on each question (379 of 398; of the other 19, 17 ran out of budget and 2 crashed first). It was extracted
+from the run's trace and graded locally on 2026-12-22 by `eval/verifier_effect.py`. No model was
+called and no question was run again.
