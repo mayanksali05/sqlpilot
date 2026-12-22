@@ -17,16 +17,23 @@ The table is `python -m eval.score results/A?_qwen3-4b-instruct_test.jsonl` outp
 | A0 | One-shot SQL, full schema | 46.2% (41.2–50.8) | 53.8% (49.2–58.8) | 0.0% | 0.0% | 0.0% | 0.5% | 993 |
 | A1 | Agent loop + tools | 49.0% (44.0–53.8) | 40.5% (35.7–45.2) | 0.0% | 0.0% | 10.6% | 0.5% | 11,543 |
 | A2 | + context manager | 49.2% (44.5–54.0) | 38.2% (33.7–43.0) | 0.0% | 0.0% | 12.6% | 0.5% | 16,947 |
-| A3 | + verifier | 47.0% (41.7–51.8) | 28.4% (24.4–33.2) | 19.8% | 5.5% | 4.8% | 0.5% | 20,715 |
+| A3 | + verifier, larger limits | 47.0% (41.7–51.8) | 28.4% (24.4–33.2) | 19.8% | 5.5% | 4.8% | 0.5% | 20,715 |
 
 The 0.5% gold SQL failures are two questions (q518, q701) whose gold query timed out on Kaggle but
 runs in under 2 s locally. Graded locally ([results/TEST_RUN_NOTES.md](results/TEST_RUN_NOTES.md)),
 EX becomes 46.5% / 49.2% / 49.7% / 47.0% and false success 53.5% / 40.2% / 37.7% / 28.4%
-for A0 / A1 / A2 / A3. The comparisons below use these local grades. Each is the same 398 questions
-under two configs (paired bootstrap, 95% CI):
+for A0 / A1 / A2 / A3. The comparisons below use these local grades. Each is on the same 398
+questions (paired bootstrap, 95% CI):
 
-- **The verifier (A3 vs A2)** cuts false success by 9.3 points (−13.3 to −5.5). EX changes by
-  −2.8 points (−6.5 to +1.0), so any accuracy cost is not clear at this sample size.
+- **The verifier** cuts false success by 14.6 points (−18.6 to −10.8) and costs 5.3 points of EX
+  (−8.5 to −2.0). It rejected 77 of 171 wrong first answers, but also 40 of 208 right ones. This
+  compares the first SQL A3 submitted with what A3 finally returned, so the limits are the same on
+  both sides (`python -m eval.verifier_effect results/A3_qwen3-4b-instruct_test.jsonl`).
+- **A3 vs A2 is not the verifier alone.** A3 also has larger limits: 10 steps, 50K tokens and 180 s
+  per question, against 8 steps, 40K tokens and 120 s for A1 and A2. Together, the verifier and the
+  larger limits change false success by −9.3 points (−13.3 to −5.5) and EX by −2.8 (−6.5 to +1.0).
+  An earlier version of this README credited that whole difference to the verifier and called its
+  accuracy cost unclear.
 - **The context manager (A2 vs A1)** makes no clear difference (EX +0.5, false success −2.5, both
   intervals include 0) and uses 47% more tokens per question.
 - **The agent loop (A1 vs A0)** cuts false success by 13.3 points (−18.1 to −8.8), partly because
@@ -80,7 +87,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 43 tests, no model or API key needed
+pytest                          # 44 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
