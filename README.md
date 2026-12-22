@@ -114,6 +114,7 @@ question + database
 | `eval/run_bird.py` | Resumable benchmark runner |
 | `eval/score.py` | Ablation table with bootstrap 95% confidence intervals |
 | `viewer/app.py` | Streamlit trace viewer |
+| `demo/app.py` | Live demo: ask a question and watch the agent work |
 
 ## Setup
 
@@ -121,10 +122,22 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 44 tests, no model or API key needed
+pytest                          # 50 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
+
+## Demo
+
+```bash
+streamlit run demo/app.py
+```
+
+Pick a database, choose one of the benchmark's dev questions or write your own, and watch each step of the
+A3 agent. It ends with an answer, "not sure" when the verifier rejects the answer, or "no answer" when the
+agent runs out of steps. For the benchmark's own questions, the page also compares the answer with the
+reference answer. It needs the benchmark data and a model: Ollama on your computer, or a provider's API key
+in `.env`. Hosted providers receive your question and parts of the database, and may charge for it.
 
 ## Run
 
