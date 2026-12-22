@@ -9,6 +9,7 @@ rather than the model?** It runs four configurations on BIRD Mini-Dev (498 uniqu
 ## Results
 
 Test split (398 held-out questions), `qwen3:4b-instruct` on Ollama, harness at commit `95d54e6`.
+A second model, Qwen3-30B, is [below](#a-second-model-qwen3-30b-a3b-instruct-2507).
 The table is `python -m eval.score results/A?_qwen3-4b-instruct_test.jsonl` output; brackets are
 95% bootstrap confidence intervals.
 
@@ -50,6 +51,39 @@ questions (paired bootstrap, 95% CI):
   much accuracy the verifier gives up by being cautious.
 - **Gold SQL failed**: the dataset's own SQL failed to run (for example a timeout), so the row could not
   be graded and counts as wrong. It should be 0%; the scorer prints a warning when it is not.
+
+### A second model: Qwen3-30B-A3B-Instruct-2507
+
+The same 398 questions, prompts and settings, run twice on different servers: a hosted API (Nebius
+Token Factory, the main run) and our own vLLM server on one H100. The model does not repeat exactly,
+so the runs are shown side by side, not averaged
+([results/TEST_RUN_NOTES_30B.md](results/TEST_RUN_NOTES_30B.md)). Brackets are 95% intervals.
+
+| Config | API: EX | API: false success | API: abstain | API: failed | GPU: EX | GPU: false success | GPU: abstain | GPU: failed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A0 | 57.5% (52.8–62.6) | 42.5% (37.4–47.2) | 0.0% | 0.0% | 58.5% (53.8–63.3) | 41.5% (36.7–46.2) | 0.0% | 0.0% |
+| A1 | 50.3% (45.2–55.0) | 25.6% (21.6–30.2) | 0.0% | 24.1% | 50.0% (44.7–54.8) | 29.4% (24.9–34.2) | 0.0% | 20.6% |
+| A2 | 50.3% (45.5–55.3) | 27.9% (23.6–32.4) | 0.0% | 21.9% | 45.5% (40.7–50.5) | 26.6% (22.4–31.2) | 0.0% | 27.9% |
+| A3 | 55.3% (50.3–60.3) | 25.6% (21.4–30.2) | 11.1% | 8.0% | 52.0% (47.2–56.8) | 29.4% (25.1–33.9) | 10.3% | 8.3% |
+
+- **The verifier** again trades right answers for fewer wrong ones, with a smaller effect on wrong
+  answers than on the 4B model. With equal limits (A3's first answer against its final one):
+
+  | Run | False success | EX | Wrong first answers rejected | Right first answers rejected |
+  | --- | --- | --- | --- | --- |
+  | 4B | −14.6 (−18.6 to −10.8) | −5.3 (−8.5 to −2.0) | 77 of 171 | 40 of 208 |
+  | 30B, API | −7.0 (−9.8 to −4.5) | −4.0 (−6.5 to −1.5) | 35 of 130 | 28 of 236 |
+  | 30B, GPU | −5.8 (−8.8 to −3.0) | −4.5 (−7.3 to −1.8) | 33 of 140 | 29 of 225 |
+
+- **The agent loop (A1 vs A0)** cuts false success (API −16.8, GPU −12.1) but also lowers EX: −7.3
+  (−11.6 to −3.0) on the API and −8.5 (−12.8 to −4.3) on the GPU. The loss is largest on challenging
+  questions, where EX falls from 45.1% to 23.2% (API) and from 48.8% to 26.8% (GPU). A1 hits the
+  8-step limit on 24.1% (API) and 20.6% (GPU) of questions, usually holding a working query that it
+  never submitted.
+- **The context manager (A2 vs A1)** makes no consistent difference: EX 0.0 (−4.3 to +4.3) on the API
+  and −4.5 (−8.8 to −0.3) on the GPU.
+- **One run of this model is noisy.** The two runs gave the same outcome on 382, 311, 292 and 304 of the
+  398 questions for A0, A1, A2 and A3, so a gap of a few points in a single run is not reliable.
 
 ## How it works
 
@@ -146,8 +180,11 @@ streamlit run viewer/app.py
 
 ## Status
 
-- [x] Harness, runner, scorer, tests (week 1-2 scaffold)
-- [ ] Download BIRD Mini-Dev, run A0 on 50 dev questions, measure tokens and seconds per question
-- [ ] Kaggle notebook that starts `llama-server` and runs the eval
-- [ ] Tune context manager (week 3) and verifier (week 4) on the dev split
-- [ ] Full held-out runs, results table, write-up
+- [x] Harness, runner, scorer, tests
+- [x] A0-A3 on the 100 dev questions with `qwen3:4b-instruct`
+- [x] A0-A3 on the 398 test questions with `qwen3:4b-instruct` (Kaggle, 2x T4, Ollama)
+- [x] A0-A3 on the 398 test questions with Qwen3-30B-A3B-Instruct-2507 (hosted API, and our own GPU server)
+- [x] Results table
+- [ ] Tune the context manager and the verifier on the dev split. The results above are for their first
+      versions; the only change tried on dev, a different A1 prompt, was reverted.
+- [ ] Write-up
