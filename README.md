@@ -122,7 +122,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 50 tests, no model or API key needed
+pytest                          # 51 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.

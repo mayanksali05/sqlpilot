@@ -2,6 +2,7 @@
 import json
 import shutil
 
+import openai
 import pytest
 
 pytest.importorskip("streamlit.testing.v1")
@@ -29,10 +30,12 @@ def ask(db_root, tmp_path, monkeypatch):
          "evidence": "Kent is a county", "SQL": GOOD, "difficulty": "simple"}]), encoding="utf-8")
     monkeypatch.setenv("SQLPILOT_DATA", str(tmp_path))
 
-    def run(replies, question=None):
-        monkeypatch.setattr(models, "ChatModel", lambda *a, **k: FakeModel(replies))
+    def run(replies, question=None, provider=None, model=None):
+        monkeypatch.setattr(models, "ChatModel", lambda *a, **k: model or FakeModel(replies))
         page = AppTest.from_file("../demo/app.py", default_timeout=30).run()
         assert not page.exception
+        if provider:
+            page.sidebar.selectbox[1].set_value(provider).run()
         if question:
             page.text_area[0].set_value(question).run()
         page.button[0].click().run()
@@ -75,6 +78,18 @@ def test_last_answer_stays_when_a_control_changes(ask):
     page.text_input[0].set_value("another-model").run()
     assert not page.exception
     assert "verifier passed" in said(page.success)
+
+
+class Unreachable:
+    def chat(self, messages, tools=None):
+        raise openai.APIConnectionError(request=None)
+
+
+def test_unreachable_model_says_what_to_do(ask):
+    local = said(ask([], provider="ollama", model=Unreachable()).error)
+    assert "Could not reach ollama" in local and "choose another model provider" in local
+    hosted = said(ask([], provider="nebius", model=Unreachable()).error)
+    assert "Could not reach nebius" in hosted and "internet" in hosted
 
 
 def test_model_error_is_shown_not_raised(ask):

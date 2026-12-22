@@ -98,6 +98,11 @@ def show_result(run: dict) -> None:
         st.caption(res["detail"])
     elif res["status"] == "budget":
         st.warning(f"No answer: the agent reached its {res['detail']} first.")
+    elif res["detail"].startswith("APIConnectionError"):
+        provider = run["model"].split(":")[0]
+        st.error(f"Could not reach {provider}. " + (
+            "It has to be installed and running on this computer. Start it, or choose another model "
+            "provider on the left." if provider in LOCAL else "Check your internet connection."))
     else:
         st.error(f"The run stopped with an error. {res['detail']}")
     if res["status"] in ("abstained", "budget") and res["sql"]:
@@ -139,7 +144,9 @@ with st.sidebar:
     provider = st.selectbox("Model provider", names,
                             index=names.index("nebius" if os.environ.get("NEBIUS_API_KEY") else "ollama"))
     model_name = st.text_input("Model", DEFAULT_MODEL.get(provider, ""), key=f"model_{provider}")
-    if provider not in LOCAL:
+    if provider in LOCAL:
+        st.caption(f"Free, but {provider} must be installed and running on this computer.")
+    else:
         st.caption(f"Your question and parts of the database are sent to {provider}, and may cost money.")
 
 choices = {i["question"]: i for i in examples.get(db_id, [])}
@@ -161,7 +168,8 @@ if asked:
 with answer_area.container():
     if asked:
         try:
-            model = models.ChatModel(provider, model_name.strip(), max_tokens=2048, max_retries=2)
+            model = models.ChatModel(provider, model_name.strip(), max_tokens=2048,
+                                     max_retries=0 if provider in LOCAL else 2)
         except RuntimeError as e:       # the provider's API key is not set
             st.error(f"{e}. You can put it in a `.env` file in the project folder.")
             st.stop()
