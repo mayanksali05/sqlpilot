@@ -1,10 +1,12 @@
 """The replay page and its saved runs. Needs no benchmark data, model or key."""
+import html as html_text
 import json
+import os
+import re
+import shutil
 import subprocess
 import sys
-import time
 from collections import Counter
-from pathlib import Path
 
 import pytest
 
@@ -14,7 +16,6 @@ from streamlit.testing.v1 import AppTest
 from demo import build_replay
 from demo.build_replay import (CONTACT, MODELS, OUT, PER_MODEL, ROOT, build_run, graded, hide_contacts,
                                outcome, pick, shares)
-from demo.render import plain
 from eval.run_bird import evaluate, load_items
 from harness.loop import AgentConfig
 from harness.models import FakeModel, ModelReply, tool_reply
@@ -24,57 +25,71 @@ SAVED = json.loads(OUT.read_text(encoding="utf-8"))
 GOOD = "SELECT COUNT(*) FROM schools WHERE county = 'Kent'"
 
 
-def said(items):
-    return " ".join(i.value for i in items)
-
-
-@pytest.fixture
-def page(monkeypatch):
-    sleep = time.sleep
-    monkeypatch.setattr(time, "sleep", lambda s: sleep(min(s, 0.001)))     # no pause between steps
+@pytest.fixture(scope="module")
+def html():
+    """What replay.py hands to the browser."""
     page = AppTest.from_file("../demo/replay.py", default_timeout=30).run()
     assert not page.exception
-    return page
+    return page.get("iframe")[0].proto.srcdoc
 
 
 # ---- the page -------------------------------------------------------------
-def test_page_says_what_it_is(page):
-    assert "recorded runs" in said(page.info) and "No model is running" in said(page.info)
-    captions = said(page.caption)
-    assert "CC BY-SA 4.0" in captions and "BIRD Mini-Dev" in captions
-    # in the main column: a phone hides the sidebar
-    assert "strict" in said(page.main.info)
-    assert f"Recorded with {SAVED['models'][0]['name']}" in said(page.main.caption)
-    assert [m["name"] for m in SAVED["models"]] == page.sidebar.radio[0].options
-    assert not page.success and not page.error      # nothing is given away before the replay
-    for name in page.sidebar.radio[0].options:
-        page.sidebar.radio[0].set_value(name).run()
-        assert "The full test is 398 questions." in said(page.sidebar.caption)
+def test_page_carries_the_saved_runs(html):
+    data = re.search(r'<script type="application/json" id="data">(.*?)</script>', html, re.DOTALL).group(1)
+    assert json.loads(data) == SAVED
+    assert "<" not in data and "__DATA__" not in html       # nothing in the data can end the tag early
 
 
-@pytest.mark.parametrize("m", range(len(SAVED["models"])))
-@pytest.mark.parametrize("ended", build_replay.OUTCOMES)
-def test_every_saved_run_plays(page, m, ended):
-    model = SAVED["models"][m]
-    page.sidebar.radio[0].set_value(page.sidebar.radio[0].options[m]).run()
-    page.sidebar.selectbox[0].set_value(ended).run()
-    runs = [r for r in model["runs"] if r["outcome"] == ended]
-    assert len(page.main.selectbox[0].options) == len(runs)
-    for i, run in enumerate(runs):
-        page.main.selectbox[0].select_index(i).run()
-        page.button[0].click().run()
-        assert not page.exception
-        steps = said(page.markdown)
-        assert plain(run["question"].strip()) in steps
-        assert steps.count("**Verifier:**") == sum(e["event"] == "verdict" for e in run["events"])
-        checked = said(page.info) + said(page.error)
-        if ended == "right":
-            assert page.success and "this matches the benchmark" in checked
-        elif ended == "wrong":
-            assert page.success and "false success" in checked and run["gold"] in said(page.code)
-        else:
-            assert not page.success
-            assert "Not sure" in said(page.warning) if ended == "not sure" else page.warning or page.error
+def test_page_says_what_it_is(html):
+    for text in ("This is a recording.", "no model is running on this page", "is strict", "drawn at random",
+                 "BIRD Mini-Dev", "https://creativecommons.org/licenses/by-sa/4.0/"):
+        assert text in html
+
+
+def browser():
+    for name in ("google-chrome", "chromium", "chromium-browser", "chrome", "msedge"):
+        if shutil.which(name):
+            return shutil.which(name)
+    for folder in ("ProgramFiles", "ProgramFiles(x86)"):
+        for exe in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
+            path = os.path.join(os.environ.get(folder, ""), exe)
+            if os.path.isfile(path):
+                return path
+    return None
+
+
+@pytest.mark.skipif(not browser(), reason="needs Chrome or Edge")
+def test_every_saved_run_draws_in_a_browser(html, tmp_path):
+    """Open every run, skip to its result, and compare what is on the page with the saved run."""
+    check = """<script>
+      const seen = [];
+      for (const m of document.querySelectorAll("#models button")) {
+        m.click();
+        for (const b of document.querySelectorAll(".run")) {
+          b.click(); $("skip").click();
+          seen.push([b.run.question_id, document.querySelectorAll("#log .item").length, $("end").innerText]);
+        }
+      }
+      document.body.textContent = "SEEN" + JSON.stringify(seen) + "SEEN";
+    </script>"""
+    file = tmp_path / "page.html"
+    file.write_text(html.replace("</body>", check + "</body>"), encoding="utf-8")
+    dom = subprocess.run([browser(), "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'profile'}",
+                          "--dump-dom", file.as_uri()], capture_output=True, timeout=60).stdout.decode("utf-8")
+    seen = json.loads(html_text.unescape(dom.split("SEEN")[1]))
+
+    order = {o: i for i, o in enumerate(build_replay.OUTCOMES)}
+    runs = [r for m in SAVED["models"] for r in sorted(m["runs"], key=lambda r: order[r["outcome"]])]
+    title = {"right": "it matches the reference", "wrong": "does not match the reference",
+             "not sure": "Not sure, so no answer", "no answer": "No answer"}
+    assert [q for q, _, _ in seen] == [r["question_id"] for r in runs]
+    for run, (_, steps, end) in zip(runs, seen):
+        assert steps == sum(e["event"] != "model" or bool(e["content"]) for e in run["events"])
+        assert title[run["outcome"]] in end and "The benchmark's reference" in end
+
+
+def test_page_never_treats_data_as_html(html):
+    assert not re.search(r"\.(inner|outer)HTML|insertAdjacentHTML|document\.write", html)
 
 
 def test_page_loads_neither_the_harness_nor_a_model_client():
@@ -104,8 +119,12 @@ def test_saved_file_is_small_and_has_no_contact_details():
     assert not CONTACT.search(text)
 
 
-def test_plain_keeps_dollars_and_stars_as_text():
-    assert plain("$8000 to $9000, COUNT(*)") == r"\$8000 to \$9000, COUNT(\*)"
+def test_steps_are_in_time_and_token_order():
+    for run in (r for m in SAVED["models"] for r in m["runs"]):
+        times, res = [e["at"] for e in run["events"]], run["result"]
+        assert times == sorted(times) and times[0] >= 0 and times[-1] <= res["seconds"] + 0.02
+        assert sum(e.get("tokens", 0) for e in run["events"]) <= res["prompt_tokens"] + res["completion_tokens"]
+        assert (run["table"] is not None) == (run["outcome"] in ("right", "wrong"))
 
 
 # ---- how it is built ------------------------------------------------------
@@ -135,7 +154,9 @@ def test_build_run_keeps_typed_answers_and_checks_the_grade(db_root, data_file, 
     row, events = read_trace(out)[0], read_trace(trace)
 
     run = build_run(row, events, items[0], db_root)
-    assert [e["event"] for e in run["events"]] == ["tool", "model", "verdict"]
+    assert [e["event"] for e in run["events"]] == ["model", "tool", "model", "verdict"]
+    assert [(e["called_tool"], GOOD in e["content"]) for e in run["events"] if e["event"] == "model"] == [
+        (True, False), (False, True)]
     assert run["table"] == [["COUNT(*)"], [[2]]]
     assert (run["outcome"], run["match"]) == ("right", True)
 

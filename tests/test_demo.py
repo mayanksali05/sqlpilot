@@ -8,6 +8,7 @@ import pytest
 pytest.importorskip("streamlit.testing.v1")
 from streamlit.testing.v1 import AppTest
 
+from demo.render import plain
 from harness import models
 from harness.models import FakeModel, ModelReply, tool_reply
 
@@ -95,3 +96,7 @@ def test_unreachable_model_says_what_to_do(ask):
 def test_model_error_is_shown_not_raised(ask):
     page = ask([])      # the scripted model has nothing to say, so the first call fails
     assert "stopped with an error" in said(page.error)
+
+
+def test_plain_keeps_dollars_and_stars_as_text():
+    assert plain("$8000 to $9000, COUNT(*)") == r"\$8000 to \$9000, COUNT(\*)"

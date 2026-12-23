@@ -2,5 +2,5 @@ openai>=1.40
 pydantic>=2.6
 pyyaml>=6.0
 numpy>=1.26
-streamlit>=1.36
+streamlit>=1.56
 pytest>=8.0

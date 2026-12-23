@@ -1,4 +1,4 @@
-"""How a run looks on the page. Shared by the live demo (app.py) and the replay (replay.py).
+"""How a run looks in the live demo (app.py). The replay has its own page, replay.html.
 
 Nothing here needs a model or a database: a run carries its result rows and its check with it.
 
@@ -7,7 +7,6 @@ Nothing here needs a model or a database: a run carries its result rows and its 
     result      RunResult.to_dict()
     table       [columns, rows] of the final SQL, if it answered
     gold        the benchmark's reference query, or None for the user's own question
-    gold_table  [columns, rows] of the reference query (optional)
     match       does the final SQL match the reference? None if it was not or could not be checked
 """
 from __future__ import annotations
@@ -95,13 +94,7 @@ def show_result(run: dict) -> None:
         else:
             st.error("Checked: this does not match the benchmark's reference answer, so our results "
                      "count it as a false success. The match is strict; compare the two queries yourself.")
-    elif match is not None:
-        st.info("Checked: the query it was holding " + ("matches" if match else "does not match")
-                + " the benchmark's reference answer.")
-    if match is False:
-        with st.expander("The benchmark's reference query"):
-            st.code(run["gold"], language="sql", wrap_lines=True)
-            if run.get("gold_table"):
-                show_table(*run["gold_table"])
+            with st.expander("The benchmark's reference query"):
+                st.code(run["gold"], language="sql", wrap_lines=True)
     st.caption(f"{res['steps']} steps, {res['prompt_tokens'] + res['completion_tokens']:,} tokens, "
                f"{res['seconds']:.1f} s, {run['model']}")
