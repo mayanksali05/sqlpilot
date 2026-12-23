@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQLPilot replay</title>
+<!--
+  The replay page. demo/replay.py puts demo/replay_runs.json in the data tag below and shows the result.
+  Colour means the same thing everywhere: blue = the agent's tools, amber = the verifier,
+  green / red = matches / does not match the reference.
+  Text from the data only ever goes in through textContent, never innerHTML.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f7f9fb; --rail: #edf1f5; --panel: #ffffff; --well: #f0f4f8; --line: #d5dee7;
+  --text: #17202b; --mute: #526173; --hover: #e2e9f0;
+  --tool: #0a5fb4; --verify: #8f5600; --good: #13743c; --bad: #b42318; --think: #64748b;
+  --string: #0f766e; --number: #7c3aed; --on-tool: #ffffff;
+  --look: color-mix(in srgb, var(--tool) 50%, var(--line));
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10161e; --rail: #0b1017; --panel: #18212c; --well: #141c26; --line: #2a3645;
+    --text: #e2e8f0; --mute: #98a6b8; --hover: #1a2430;
+    --tool: #6fb7ff; --verify: #f0b04a; --good: #5fd08a; --bad: #ff8078; --think: #8795a8;
+    --string: #7fd6c2; --number: #c4a7ff; --on-tool: #0b1017;
+  }
+}
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14.5px/1.55 var(--sans); overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--tool); outline-offset: 2px; }
+a { color: var(--tool); }
+code { font-family: var(--mono); font-size: .92em; }
+p { margin: 0; }
+p + p { margin-top: .6em; }
+
+#app { display: grid; grid-template-columns: 292px minmax(0, 1fr) 244px; height: 100vh; height: 100dvh; }
+
+/* ---- runs ---- */
+#rail { background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.brand { padding: 18px 16px 12px; }
+.brand b { font-size: 18px; letter-spacing: -.01em; }
+.brand p { color: var(--mute); font-size: 13px; }
+#models { display: grid; grid-template-columns: 1fr 1fr; margin: 0 16px 8px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+#models button { padding: 6px 4px; font-size: 13px; color: var(--mute); }
+#models button + button { border-left: 1px solid var(--line); }
+#models button[aria-pressed=true] { background: var(--panel); color: var(--text); font-weight: 600; }
+#runs { overflow-y: auto; flex: 1; padding: 0 8px 12px; }
+.group { display: flex; align-items: center; gap: 8px; padding: 14px 8px 5px; font-size: 13px; font-weight: 600; }
+.group small { margin-left: auto; font-weight: 400; color: var(--mute); font-variant-numeric: tabular-nums; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.run { display: block; width: 100%; text-align: left; padding: 7px 8px 8px; border-radius: 6px; }
+.run:hover { background: var(--hover); }
+.run[aria-current=true] { background: var(--panel); box-shadow: inset 2px 0 0 var(--tool); }
+.run span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; font-size: 13.5px; }
+.run small { color: var(--mute); font: 12px var(--mono); }
+#about { border-top: 1px solid var(--line); font-size: 13px; color: var(--mute); }
+#about summary { padding: 11px 16px; cursor: pointer; color: var(--text); }
+#about div { padding: 0 16px 14px; max-height: 40vh; overflow-y: auto; }
+
+/* ---- playback ---- */
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#bar { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 32px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 7px; white-space: nowrap; font-size: 13.5px; }
+.btn:hover { background: var(--hover); }
+#play { background: var(--tool); border-color: var(--tool); color: var(--on-tool); font-weight: 600; width: 94px; }
+#play:hover { filter: brightness(1.08); }
+#play svg { width: 11px; height: 11px; fill: currentColor; }
+#speed { width: 46px; padding: 0; font-variant-numeric: tabular-nums; }
+#open { display: none; }
+#track { flex: 1; display: flex; gap: 2px; min-width: 60px; margin: 0 6px; }
+#track button { flex: var(--w) 1 0; min-width: 4px; height: 32px; padding: 0; position: relative; }
+#track button::after { content: ""; position: absolute; inset: 11px 0; border-radius: 2px; background: var(--c); opacity: .28; transition: opacity .2s; }
+#track button.done::after { opacity: 1; }
+#track button:hover::after { inset: 7px 0; }
+#mini { display: none; padding: 6px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; gap: 16px; }
+
+/* ---- transcript ---- */
+#log { flex: 1; overflow-y: auto; scrollbar-gutter: stable; padding: 26px 24px 80px; }
+#log > * { max-width: 780px; margin-left: auto; margin-right: auto; }
+.ask { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+.ask h1 { font-size: 19px; line-height: 1.4; font-weight: 600; margin: 0; letter-spacing: -.005em; text-wrap: pretty; }
+.ask p { color: var(--mute); margin-top: 8px; }
+.note { color: var(--mute); font-size: 13px; padding: 12px 0 4px; }
+.item { position: relative; padding: 9px 0 9px 26px; }
+.item::before { content: ""; position: absolute; left: 4px; top: 17px; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.item::after { content: ""; position: absolute; left: 7.5px; top: 30px; bottom: -12px; width: 1px; background: var(--line); }
+.item:last-of-type::after { display: none; }
+.item.is-think::before { background: var(--bg); border: 2px solid var(--c); }
+.item.is-verdict::before { border-radius: 1px; transform: rotate(45deg); }
+.item.wait::before { animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: .25; } to { opacity: 1; } }
+.head { display: flex; align-items: baseline; gap: 8px; }
+.head .say { min-width: 0; overflow-wrap: anywhere; }
+.head .say > * + * { margin-left: 8px; }
+.head b { font-weight: 600; }
+.head code { color: var(--tool); }
+.head .gist { color: var(--mute); }
+.head .fail { color: var(--bad); }
+.head time { margin-left: auto; color: var(--mute); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.is-think .prose { color: var(--mute); margin-top: 2px; }
+.prose { overflow-wrap: anywhere; }
+.prose p { white-space: pre-wrap; }
+summary.head { cursor: pointer; list-style: none; border-radius: 4px; }
+summary.head::-webkit-details-marker { display: none; }
+summary.head .gist::after { content: "show"; margin-left: 10px; color: var(--tool); font-size: 13px; }
+summary.head .gist:empty::after { margin-left: 0; }
+details[open] > summary.head .gist::after { content: "hide"; }
+
+.well { margin-top: 8px; background: var(--well); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.sql { font: 13px/1.6 var(--mono); padding: 11px 14px; white-space: pre-wrap; overflow-wrap: anywhere; display: flex; gap: 10px; }
+.sql > i { flex: none; font-style: normal; color: var(--mute); user-select: none; }
+.sql > span { min-width: 0; }
+.is-answer .well { border-color: var(--tool); }
+.kw { color: var(--tool); } .str { color: var(--string); } .num { color: var(--number); }
+.typing::after { content: ""; display: inline-block; width: 7px; height: 1.05em; margin-left: 2px; vertical-align: -.18em; background: var(--text); }
+.out { border-top: 1px solid var(--line); }
+.well > .out:first-child { border-top: 0; }
+pre.out { margin: 0; padding: 10px 14px; font: 12.5px/1.55 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.err { color: var(--bad); }
+.grid { max-height: 260px; overflow: auto; }
+table { border-collapse: collapse; font: 12.5px/1.45 var(--mono); }
+th, td { text-align: left; padding: 5px 14px; white-space: nowrap; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+th { position: sticky; top: 0; background: var(--well); color: var(--mute); font-weight: 500; box-shadow: inset 0 -1px 0 var(--line); }
+td { font-variant-numeric: tabular-nums; }
+tr + tr td { border-top: 1px solid var(--line); }
+td.null { color: var(--mute); }
+.foot { padding: 6px 14px; color: var(--mute); font-size: 12.5px; border-top: 1px solid var(--line); }
+
+.is-verdict .card { border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 0 8px 8px 0; background: var(--panel); padding: 10px 14px 12px; }
+.is-verdict .head b { color: var(--verify); }
+.is-verdict .prose { margin-top: 4px; }
+
+#end { margin-top: 18px; border: 1px solid var(--c); border-radius: 10px; background: var(--panel); padding: 16px 18px 18px; }
+#end h2 { font-size: 18px; margin: 0; color: var(--c); line-height: 1.35; }
+#end h2 + p { margin-top: 4px; }
+#end .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
+#end h3 { font-size: 13.5px; font-weight: 600; margin: 0; }
+#end .pair > div { min-width: 0; }
+.credit { color: var(--mute); font-size: 12.5px; margin-top: 28px !important; }
+#follow { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel); box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
+#follow[hidden] { display: none; }
+#stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* ---- harness state ---- */
+#panel { border-left: 1px solid var(--line); padding: 18px 18px 60px; overflow-y: auto; font-size: 13.5px; }
+#panel h2 { font-size: 13.5px; margin: 0 0 12px; }
+#panel h2:not(:first-child) { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
+.meter { margin-bottom: 14px; }
+.meter div:first-child { display: flex; justify-content: space-between; color: var(--mute); font-variant-numeric: tabular-nums; }
+.meter div:first-child b { color: var(--text); font-weight: 600; }
+.ticks { display: flex; gap: 3px; margin-top: 6px; }
+.ticks i { flex: 1; height: 6px; border-radius: 1px; background: var(--line); }
+.ticks i.on { background: var(--tool); }
+.gauge { height: 6px; border-radius: 1px; background: var(--line); margin-top: 6px; overflow: hidden; }
+.gauge i { display: block; height: 100%; background: var(--tool); transition: width .25s; }
+.full .ticks i.on, .full .gauge i { background: var(--bad); }
+#checks { margin: 0; padding: 0; list-style: none; color: var(--mute); }
+#checks li { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
+#checks li::before { content: ""; width: 7px; height: 7px; transform: rotate(45deg); background: var(--c, var(--line)); flex: none; }
+dl { margin: 0; }
+dt { color: var(--mute); font-size: 12.5px; }
+dd { margin: 0 0 9px; overflow-wrap: anywhere; }
+
+@media (max-width: 1080px) {
+  #app { grid-template-columns: 272px minmax(0, 1fr); }
+  #panel { display: none; }
+  #mini { display: flex; }
+}
+@media (max-width: 760px) {
+  #app { grid-template-columns: minmax(0, 1fr); }
+  #rail { position: fixed; inset: 0 auto 0 0; width: min(320px, 88vw); z-index: 3; visibility: hidden; transform: translateX(-100%); transition: transform .2s, visibility .2s; }
+  .drawer #rail { visibility: visible; transform: none; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .45); }
+  #open { display: inline-flex; }
+  #bar { flex-wrap: wrap; padding: 8px 14px 2px; }
+  #track { order: 9; flex-basis: 100%; margin: 0; }
+  #skip { margin-left: auto; }
+  #mini { padding: 4px 14px 8px; }
+  #log { padding: 16px 14px 90px; }
+  .item { padding-left: 22px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="rail" aria-label="Saved runs">
+    <div class="brand"><b>SQLPilot</b><p>An agent that answers questions with SQL, and a verifier that can say no.</p></div>
+    <div id="models" role="group" aria-label="Model that made the runs"></div>
+    <nav id="runs"></nav>
+    <details id="about"><summary>About these runs</summary><div></div></details>
+  </aside>
+  <main>
+    <div id="bar">
+      <button class="btn" id="open">Runs</button>
+      <button class="btn" id="play"></button>
+      <div id="track" role="group" aria-label="Steps of this run"></div>
+      <button class="btn" id="speed" title="Playback speed"></button>
+      <button class="btn" id="skip">Skip to result</button>
+    </div>
+    <div id="mini"></div>
+    <div id="stage">
+      <div id="log" tabindex="0" aria-label="What the agent did"></div>
+      <button class="btn" id="follow" hidden>Jump to latest</button>
+    </div>
+  </main>
+  <aside id="panel" aria-label="Harness state"></aside>
+</div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const $ = id => document.getElementById(id);
+const COLOR = { right: "good", wrong: "bad", "not sure": "verify", "no answer": "think" };
+const SPEEDS = [1, 2, 4];
+const LONGEST_WAIT = 2500;     // ms at 1x; the recorded time is what the page prints
+
+/** h("p.note", {title}, "text", node): an element. Strings become text nodes, never HTML. */
+function h(tag, props, ...kids) {
+  const [name, ...classes] = tag.split(".");
+  const el = document.createElement(name);
+  if (classes.length) el.className = classes.join(" ");
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "c") el.style.setProperty("--c", `var(--${v})`);
+    else if (k.startsWith("on") || k in el) el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...kids.flatMap(x => x instanceof NodeList ? [...x] : x).filter(x => x !== null && x !== undefined && x !== false && x !== ""));
+  return el;
+}
+const secs = s => s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m` + (Math.round(s % 60) ? ` ${Math.round(s % 60)}s` : "");
+const cap = t => t[0].toUpperCase() + t.slice(1);
+const count = (n, one) => `${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
+const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+
+// ---- text ---------------------------------------------------------------
+const SQL = /('(?:[^']|'')*'?)|(\b\d+(?:\.\d+)?\b)|\b(SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|CROSS|ON|USING|AND|OR|NOT|IN|IS|NULL|LIKE|BETWEEN|EXISTS|GROUP|ORDER|BY|HAVING|LIMIT|OFFSET|ASC|DESC|DISTINCT|AS|CASE|WHEN|THEN|ELSE|END|WITH|UNION|ALL|EXCEPT|INTERSECT|OVER|PARTITION|CAST|REAL|INTEGER|TEXT|FLOAT|COUNT|SUM|AVG|MIN|MAX|ROUND|ABS|RANK|ROW_NUMBER|DENSE_RANK|STRFTIME|SUBSTR|INSTR|JULIANDAY|DATE|COALESCE|IIF|NULLIF)\b/gi;
+function sqlNodes(text) {
+  const out = []; let last = 0;
+  for (const m of text.matchAll(SQL)) {
+    out.push(text.slice(last, m.index), h(m[1] ? "span.str" : m[2] ? "span.num" : "span.kw", null, m[0]));
+    last = m.index + m[0].length;
+  }
+  return [...out, text.slice(last)];
+}
+const inline = text => text.split("`").map((t, i) => i % 2 ? h("code", null, t) : t);
+/** Model text: paragraphs, `code` and ```sql blocks. Nothing else is interpreted. */
+function prose(text) {
+  return text.split("```").flatMap((part, i) => i % 2
+    ? [h("div.well", null, h("div.sql", null, h("span", null, sqlNodes(part.replace(/^(sql|sqlite)?\s*\n/i, "").trimEnd()))))]
+    : part.split(/\n\s*\n/).filter(p => p.trim()).map(p => h("p", null, inline(p.trim()))));
+}
+
+// ---- tables -------------------------------------------------------------
+function grid(cols, rows) {
+  const cell = v => v === null || v === "NULL" ? h("td.null", null, "NULL") : h("td", { title: String(v) }, String(v));
+  return h("div.grid.out", { tabIndex: 0 }, h("table", null,
+    h("thead", null, h("tr", null, cols.map(c => h("th", null, c)))),
+    h("tbody", null, rows.map(r => h("tr", null, r.map(cell))))));
+}
+function saved([cols, rows]) {      // the builder keeps one row more than the cap to show there were more
+  const shown = rows.slice(0, 200);
+  return [grid(cols, shown), h("div.foot", null,
+    rows.length > 200 ? "First 200 rows" : count(rows.length, "row"))];
+}
+/** What a tool returned, as a table when it is one, else as it was. */
+function output(ev) {
+  if (!ev.ok) return [h("pre.out.err", null, ev.output)];
+  if (ev.name === "sample_rows" || ev.name === "run_sql") {
+    const lines = ev.output.split("\n"), foot = /^\((\d+) rows( shown, more rows not shown)?/.exec(lines.at(-1));
+    if (foot) lines.pop();
+    if (foot && !lines.length) return [h("div.foot.out", null, "0 rows")];
+    const rows = lines.map(l => l.split(" | "));
+    if (rows.length && rows.every(r => r.length === rows[0].length) && foot)
+      return [grid(rows[0], rows.slice(1)), h("div.foot", null, count(+foot[1], "row") + (foot[2] ? ", more not shown" : ""))];
+  }
+  return [h("pre.out", null, ev.output)];
+}
+
+// ---- one run as a list of frames ------------------------------------------
+function framesOf(run) {
+  const frames = [], total = run.result.prompt_tokens + run.result.completion_tokens;
+  let last = 0, tokens = 0, checks = 0;
+  const verdicts = run.events.filter(e => e.event === "verdict");
+  const add = (kind, ev, at, step) => { frames.push({ kind, ev, at, step, tokens, checks, wait: at - last }); last = at; };
+  for (const ev of run.events) {
+    if (ev.event === "model") {
+      tokens += ev.tokens;
+      // no text: the model only called a tool, so its time belongs to that call
+      if (ev.content) add(ev.called_tool ? "think" : "typed", ev, ev.at, ev.step);
+    } else if (ev.event === "verdict") {
+      checks++;
+      if (ev === verdicts.at(-1)) tokens = total;      // the trace has the verifier's tokens only in the total
+      add("verdict", ev, ev.at, ev.step);
+    } else add({ run_sql: "sql", final_answer: "answer" }[ev.name] || "look", ev, ev.at, ev.step);
+  }
+  tokens = total;
+  add("end", null, run.result.seconds, run.result.steps);
+  return frames;
+}
+const args = ev => { try { return JSON.parse(ev.arguments || "{}") || {}; } catch { return {}; } };
+const LOOK = {
+  list_tables: () => ["Listed the tables", null, ev => ev.output],
+  describe_table: a => ["Read the columns of", a.table, ev => count((ev.output.match(/^ {2}"/gm) || []).length, "column")],
+  sample_rows: a => ["Looked at rows of", a.table, () => ""],
+};
+const TITLE = { think: "Thinking", typed: "Replied in text", sql: "Ran a test query", answer: "Submitted an answer", verdict: "Verifier", end: "Result" };
+const NOW = { typed: "Replying in text", sql: "Writing a query", answer: "Writing the answer" };      // while it is typed out
+const HUE = { think: "think", typed: "tool", look: "look", sql: "tool", answer: "tool", verdict: "verify" };
+const SAID = { pass: ["passed the answer", "good"], revise: ["sent it back for a fix", "verify"], abstain: ["said it cannot be answered", "verify"] };
+
+/** The element for a frame. `type` is {node, text, paint} when it can be written out on screen. */
+function draw(f) {
+  const { ev, kind } = f, time = f.wait >= .05 && h("time", { title: "Recorded time" }, secs(f.wait));
+  const c = HUE[kind], head = (...say) => h("div.head", null, h("div.say", null, ...say), time);
+  if (kind === "think" || kind === "typed") {
+    const body = h("div.prose");
+    return { el: h(`div.item.is-${kind}`, { c }, head(h("b", null, TITLE[kind]), kind === "typed" && h("span.gist", null, "instead of calling a tool")), body),
+      type: { node: body, text: ev.content, paint: prose } };
+  }
+  if (kind === "look") {
+    const [say, table, gist] = (LOOK[ev.name] || (() => [`Called ${ev.name}`, null, () => ""]))(args(ev));
+    const title = [h("b", null, say), table && h("code", null, table),
+      ev.ok ? h("span.gist", null, gist(ev)) : h("span.fail", null, "failed")];
+    if (ev.name === "list_tables" && ev.ok) return { el: h("div.item.is-look", { c }, head(...title)) };
+    return { el: h("div.item.is-look", { c }, h("details", { open: !ev.ok }, h("summary.head", null, head(...title).childNodes), h("div.well", null, output(ev)))) };
+  }
+  if (kind === "sql" || kind === "answer") {
+    const code = h("span"), rest = kind === "sql" || !ev.ok ? output(ev) : [];
+    return { el: h(`div.item.is-${kind}`, { c }, head(h("b", null, TITLE[kind]), !ev.ok && h("span.fail", null, "failed")),
+      h("div.well", null, h("div.sql", null, kind === "sql" && h("i", null, "sqlite>"), code), rest)),
+      type: { node: code, text: args(ev).sql || ev.arguments, paint: sqlNodes }, rest };
+  }
+  if (kind === "verdict") {
+    const [said, hue] = SAID[ev.verdict] || [ev.verdict, "verify"];
+    return { el: h("div.item.is-verdict", { c: hue }, h("div.card", null,
+      head(h("b", null, "Verifier"), h("span", null, said)), h("div.prose", null, prose(ev.reason)))) };
+  }
+  return { el: ending(run) };
+}
+
+function ending(run) {
+  const { result: res, outcome, match } = run;
+  const block = (title, sql, table) => h("div", null, h("h3", null, title), h("div.well", null,
+    h("div.sql", null, h("span", null, sqlNodes(sql))), table && saved(table)));
+  let title, text;
+  if (outcome === "right") [title, text] = ["Answered, and it matches the reference", "The verifier passed it, and it returns the same rows as the benchmark's reference query."];
+  else if (outcome === "wrong") [title, text] = ["Answered, but it does not match the reference",
+    "The verifier passed it, so this counts as a false success. The match is strict, so compare the two yourself."];
+  else if (outcome === "not sure") {
+    const ran = /, then the (.*) ran out$/.exec(res.detail), still = /^still failing after (\d+) revisions/.exec(res.detail);
+    [title, text] = ["Not sure, so no answer", ran ? `The verifier asked for a fix, then the ${ran[1]} ran out.`
+      : still ? `The verifier still rejected the answer after ${still[1]} fixes.` : res.detail];
+  } else if (res.status === "budget") [title, text] = ["No answer", `The agent reached its ${res.detail} before it submitted anything.`];
+  else [title, text] = ["No answer: the run stopped with an error", res.detail];
+
+  const blocks = [];
+  if (run.table) blocks.push(block("The agent's answer", res.sql, run.table));
+  else if (res.sql) {
+    blocks.push(block("The query it was holding", res.sql));
+    text += match ? " The query it was holding does match the reference." : " The query it was holding does not match the reference.";
+  }
+  blocks.push(block("The benchmark's reference", run.gold, run.gold_table));
+  return h("section", { id: "end", c: COLOR[outcome] }, h("h2", null, title), h("p", null, text),
+    h("div.pair", null, blocks));
+}
+
+// ---- state and playback -----------------------------------------------------
+let model, run, frames, at = 0, playing = 0, speed = 1, follow = true;
+const log = $("log");
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const toEnd = () => { if (follow) log.scrollTop = log.scrollHeight; };
+
+function intro() {
+  const silent = !run.events.some(e => e.event === "model" && e.content && e.called_tool);
+  return [
+    h("div.ask", null, h("h1", null, run.question.trim()), run.evidence && h("p", null, `Hint: ${run.evidence}`)),
+    h("p.note", null, `This is a recording. ${model.name} did this in our benchmark test on ${model.ran_on}; no model is running on this page.`
+      + (silent ? " It called its tools here without writing any thoughts down." : ""))];
+}
+const credit = () => h("p.credit", null, "Questions, hints, reference queries and database rows are from ",
+  h("a", { href: "https://github.com/bird-bench/mini_dev", target: "_blank", rel: "noopener" }, "BIRD Mini-Dev"),
+  " (Li et al., “Can LLM Already Serve as A Database Interface?”, NeurIPS 36), licensed ",
+  h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/", target: "_blank", rel: "noopener" }, "CC BY-SA 4.0"),
+  `. Changes: ${DATA.changes} The saved runs are shared under the same licence. BIRD's authors do not endorse this page.`);
+
+/** Show the first `n` frames at once, without animation. */
+function drawTo(n) {
+  at = n;
+  log.replaceChildren(...intro(), ...frames.slice(0, n).map(f => {
+    const d = draw(f);
+    if (d.type) d.type.node.replaceChildren(...d.type.paint(d.type.text));
+    return d.el;
+  }), credit());
+  status();
+}
+function add(el) { log.insertBefore(el, log.lastChild); toEnd(); }
+
+async function play() {
+  if (at >= frames.length) drawTo(0);
+  const me = ++playing, alive = () => me === playing;
+  follow = true; status(); toEnd();
+  while (at < frames.length) {
+    const f = frames[at];
+    if (f.kind !== "end" || f.wait > 1) {
+      const clock = h("time"), busy = h("div.item.wait", { c: f.kind === "verdict" ? "verify" : "think" }, h("div.head", null,
+        h("span.gist", null, f.kind === "verdict" ? "The verifier is checking" : f.kind === "end" ? "Waiting for the model" : f.kind === "think" ? "Thinking" : "Working"), clock));
+      add(busy);
+      const ms = Math.min(Math.max(f.wait * 1000, 260), LONGEST_WAIT) / speed, t0 = performance.now();
+      for (let t = 0; t < ms; t = performance.now() - t0) {
+        clock.textContent = secs(f.wait * Math.min(t / ms, 1));
+        await wait(50);
+        if (!alive()) return;
+      }
+      busy.remove();
+    }
+    const d = draw(f);
+    at++;
+    if (d.type) await write(f.kind, d, alive); else add(d.el);
+    if (!alive()) return;
+    status();
+  }
+  playing = 0; status();
+  const end = $("end");
+  if (follow && end) log.scrollTop = end.offsetTop - log.offsetTop - 16;
+}
+async function write(kind, { el, type: { node, text, paint }, rest = [] }, alive) {
+  const label = el.querySelector(".head b");
+  label.textContent = NOW[kind] || TITLE[kind];
+  rest.forEach(n => n.hidden = true);
+  node.classList.add("typing");
+  add(el);
+  const ms = Math.min(1100, text.length * 7) / speed, t0 = performance.now();
+  for (let t = 0; t < ms; t = performance.now() - t0) {
+    node.replaceChildren(...paint(text.slice(0, Math.ceil(text.length * t / ms))));
+    toEnd();
+    await wait(30);
+    if (!alive()) return;
+  }
+  node.classList.remove("typing");
+  node.replaceChildren(...paint(text));
+  label.textContent = TITLE[kind];
+  rest.forEach(n => n.hidden = false);
+  toEnd();
+}
+function pause() { playing = 0; drawTo(at); log.scrollTop = log.scrollHeight; }
+function seek(n) {
+  const was = playing; playing = 0; follow = true;
+  drawTo(n);
+  if (n === frames.length) log.scrollTop = $("end").offsetTop - log.offsetTop - 16; else log.scrollTop = log.scrollHeight;
+  if (was && n < frames.length) play();
+}
+
+// ---- everything around the transcript ------------------------------------------
+const ICON = { Play: "M1 0 11 5.5 1 11z", Pause: "M1 0h3v11H1zM7 0h3v11H7z", Replay: "M1 0 11 5.5 1 11z" };
+function status() {
+  const f = frames[at - 1] || { step: 0, tokens: 0, at: 0 }, max = model.limits;
+  const label = playing ? "Pause" : at >= frames.length ? "Replay" : "Play";
+  if ($("play").dataset.now !== label) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+    svg.setAttribute("viewBox", "0 0 11 11"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", ICON[label]); svg.append(path);
+    $("play").replaceChildren(svg, label); $("play").dataset.now = label;
+  }
+  $("skip").disabled = at >= frames.length;
+  $("skip").style.opacity = at >= frames.length ? .45 : 1;
+  [...$("track").children].forEach((b, i) => b.classList.toggle("done", i < at));
+
+  const meter = (name, now, of, bar, full) => h(`div.meter${full ? ".full" : ""}`, null, h("div", null, name, h("span", null, h("b", null, now), ` of ${of}`)), bar);
+  const gauge = share => h("div.gauge", null, h("i", { style: `width:${Math.min(share, 1) * 100}%` }));
+  const seen = frames.slice(0, at).filter(x => x.kind === "verdict");
+  const over = at >= frames.length;
+  $("panel").replaceChildren(h("h2", null, "Budget"),
+    meter("Steps", f.step, max.max_steps, h("div.ticks", null, Array.from({ length: max.max_steps }, (_, i) => h(i < f.step ? "i.on" : "i"))), f.step >= max.max_steps),
+    meter("Tokens", f.tokens.toLocaleString("en"), max.max_tokens.toLocaleString("en"), gauge(f.tokens / max.max_tokens), f.tokens >= max.max_tokens),
+    meter("Time", secs(f.at), secs(max.max_seconds), gauge(f.at / max.max_seconds), f.at >= max.max_seconds),
+    h("h2", null, "Verifier"),
+    h("ul", { id: "checks" }, seen.length ? seen.map(x => { const [say, c] = SAID[x.ev.verdict]; return h("li", { c }, cap(say)); })
+      : h("li", null, over ? "Never got an answer to check" : "Waiting for an answer")),
+    h("h2", null, "Run"),
+    h("dl", null, [["Model", model.name], ["Ran on", cap(model.ran_on)], ["Database", run.db_id], ["Difficulty", run.difficulty],
+      ["Question", `BIRD Mini-Dev ${run.question_id}`]].flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)])));
+  $("mini").replaceChildren(h("span", null, `Step ${f.step} of ${max.max_steps}`), h("span", null, `${f.tokens.toLocaleString("en")} tokens`),
+    h("span", null, secs(f.at)));
+}
+function select(r, autoplay = true) {
+  playing = 0; run = r; frames = framesOf(r);
+  document.body.classList.remove("drawer");
+  document.querySelectorAll(".run").forEach(b => b.setAttribute("aria-current", b.run === r));
+  $("track").replaceChildren(...frames.map((f, i) => {
+    const name = f.kind === "look" ? LOOK[f.ev.name]?.(args(f.ev)).slice(0, 2).filter(Boolean).join(" ") || f.ev.name : TITLE[f.kind];
+    return h("button", { style: `--w:${Math.min(Math.max(f.wait, .4), 6)}`, c: f.kind === "end" ? COLOR[r.outcome] : HUE[f.kind],
+      title: `${name} (${secs(f.at)})`, "aria-label": `Go to: ${name}`, onclick: () => seek(i + 1) });
+  }));
+  drawTo(0);
+  log.scrollTop = 0;
+  if (autoplay) play();
+}
+function pickModel(m, autoplay = true) {
+  model = m;
+  [...$("models").children].forEach(b => b.setAttribute("aria-pressed", b.model === m));
+  const all = sum(m.full_run);
+  $("runs").replaceChildren(...Object.keys(m.full_run).flatMap(o => {
+    const runs = m.runs.filter(r => r.outcome === o);
+    return [h("div.group", { c: COLOR[o] }, h("i.dot"), cap(o),
+        h("small", { title: "In the full test" }, `${m.full_run[o]} of ${all} in the full test`)),
+      ...runs.map(r => { const b = h("button.run", { onclick: () => select(r) }, h("span", null, r.question.trim()), h("small", null, r.db_id)); b.run = r; return b; })];
+  }));
+  const left = m.not_graded.length;
+  $("about").lastElementChild.replaceChildren(
+    h("p", null, `These are ${m.runs.length} real runs out of ${all + left}, drawn at random with a fixed seed. Right, wrong, not sure and no answer keep the same shares as in the full test, so the mistakes are here too.`
+      + (left ? ` ${left} questions could not be graded because the reference query timed out; they are left out.` : "")),
+    h("p", null, "“Right” is strict: the answer must return exactly the same set of rows as the reference query. One extra column makes it wrong, so some reasonable answers count as wrong."),
+    h("p", null, "Thinking is the text the model wrote before it called a tool. Many calls came with none. Times are the recorded ones; waits over 2.5 seconds play faster."),
+    h("p", null, h("a", { href: "https://github.com/mayanksali05/sqlpilot", target: "_blank", rel: "noopener" }, "Code and full results")));
+  $("runs").scrollTop = 0;
+  select($("runs").querySelector(".run").run, autoplay);
+}
+
+DATA.models.forEach(m => {
+  const b = h("button", { onclick: () => m === model || pickModel(m), title: m.name }, m.name.split("-").slice(0, 2).join("-"));
+  b.model = m; $("models").append(b);
+});
+$("play").onclick = () => playing ? pause() : play();
+$("skip").onclick = () => { playing = 0; seek(frames.length); };
+$("speed").onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; $("speed").textContent = `${speed}×`; };
+$("speed").textContent = "1×";
+$("open").onclick = e => { document.body.classList.add("drawer"); e.stopPropagation(); };
+document.addEventListener("click", e => { if (!$("rail").contains(e.target)) document.body.classList.remove("drawer"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.body.classList.remove("drawer"); });
+// reading back stops the follow; scrolling to the end picks it up again
+log.addEventListener("wheel", e => { if (e.deltaY < 0) follow = false; }, { passive: true });
+log.addEventListener("touchmove", () => { follow = false; }, { passive: true });
+log.addEventListener("scroll", () => {
+  if (log.scrollHeight - log.scrollTop - log.clientHeight < 40) follow = true;
+  $("follow").hidden = follow || !playing;
+}, { passive: true });
+$("follow").onclick = () => { follow = true; toEnd(); };
+pickModel(DATA.models[0], !matchMedia("(prefers-reduced-motion: reduce)").matches);
+</script>
+</body>
+</html>

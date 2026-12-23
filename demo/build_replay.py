@@ -79,16 +79,16 @@ def hide_contacts(value):
     return value
 
 
-def shown_event(ev: dict) -> dict | None:
-    """The parts of a trace event that the page shows, or None if it shows nothing."""
+def shown_event(ev: dict, start: float) -> dict:
+    """The parts of a trace event that the page uses. `at` is seconds since the run started."""
+    out = {"event": ev["event"], "step": ev["step"], "at": round(max(ev["ts"] - start, 0), 2)}
     if ev["event"] == "tool":
-        return {k: ev[k] for k in ("event", "step", "name", "arguments", "ok")} | {
-            "output": hide_contacts(ev["output"])}
+        return out | {k: ev[k] for k in ("name", "arguments", "ok")} | {"output": hide_contacts(ev["output"])}
     if ev["event"] == "verdict":
-        return {k: ev[k] for k in ("event", "step", "verdict", "reason")}
-    if ev["event"] == "model" and not ev["tool_calls"]:
-        return {k: ev[k] for k in ("event", "step", "content", "tool_calls")}
-    return None
+        return out | {k: ev[k] for k in ("verdict", "reason")}
+    # the text a model writes before a tool call, or its whole reply if it called no tool
+    return out | {"content": hide_contacts(ev["content"].strip()), "called_tool": bool(ev["tool_calls"]),
+                  "tokens": ev["prompt_tokens"] + ev["completion_tokens"]}
 
 
 def build_run(row: dict, events: list[dict], item: dict, db_root: str | Path) -> dict:
@@ -101,13 +101,15 @@ def build_run(row: dict, events: list[dict], item: dict, db_root: str | Path) ->
     if ok != row["sql_correct"]:
         raise ValueError(f"q{row['question_id']}: graded {ok} here ({note}) but {row['sql_correct']} in the run")
 
+    start = end["ts"] - row["seconds"]      # the trace has no start event
+
     def rows_of(query: str) -> list:
         return hide_contacts(list(SQLSandbox(db, timeout_s=30).execute(query, max_rows=SHOWN_ROWS)))
 
     return {
         "question_id": row["question_id"], "db_id": row["db_id"], "difficulty": row["difficulty"],
         "question": item["question"], "evidence": item["evidence"], "outcome": outcome(row),
-        "model": row["model"], "events": [e for e in map(shown_event, events) if e],
+        "events": [shown_event(e, start) for e in events if e["event"] != "result"],
         "result": {"sql": sql} | {k: row[k] for k in (
             "status", "steps", "prompt_tokens", "completion_tokens", "seconds", "detail")},
         "table": rows_of(sql) if answered else None,
@@ -136,13 +138,15 @@ def main() -> None:
         models.append(m | {
             "full_run": {o: counts[o] for o in OUTCOMES},
             "not_graded": sorted(r["question_id"] for r in rows if r["gold_failed"]),
+            "limits": {k: rows[0]["settings"]["agent"][k]
+                       for k in ("max_steps", "max_tokens", "max_seconds")},
             "runs": [build_run(by_id[q], events[q], items[q], args["db_root"]) for q in pick(rows)]})
 
     OUT.write_text(json.dumps({
         "source": "BIRD Mini-Dev, https://github.com/bird-bench/mini_dev",
         "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
-        "changes": "A selection of questions, with recorded agent runs added. E-mail addresses and phone numbers are "
-                   f"hidden, and results are cut to {SHOWN_ROWS} rows.",
+        "changes": "A selection of questions, with recorded agent runs added. E-mail addresses and phone "
+                   f"numbers are hidden, and results are cut to {SHOWN_ROWS} rows.",
         "seed": SEED, "models": models}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"Wrote {OUT} ({OUT.stat().st_size / 1000:.0f} KB)")
     for m in models:
