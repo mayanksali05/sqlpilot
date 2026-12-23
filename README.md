@@ -116,6 +116,9 @@ question + database
 | `viewer/app.py` | Streamlit trace viewer |
 | `demo/app.py` | Live demo: ask a question and watch the agent work |
 | `demo/run_local.py` | Starts Ollama and the demo together |
+| `demo/replay.py` | Replay demo: watch saved runs, no model or data needed |
+| `demo/build_replay.py` | Picks the saved runs and writes `demo/replay_runs.json` |
+| `demo/render.py` | How a run looks on the page, shared by both demos |
 
 ## Setup
 
@@ -123,12 +126,37 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 55 tests, no model or API key needed
+pytest                          # 72 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
 
 ## Demo
+
+### Replay: no model, key or download
+
+```bash
+streamlit run demo/replay.py
+```
+
+Pick a saved question and watch what the A3 agent really did: the tables it read, the queries it tested, the
+verifier's verdicts, how it ended, and whether that matched the reference answer. These are recorded runs from
+the test split, not live answers. There are 15 from the Qwen3-30B API run and 15 from the Qwen3-4B run, drawn
+at random with a fixed seed so that right, wrong, "not sure" and "no answer" keep the same shares as in the
+full run (`pick()` in `demo/build_replay.py`; a test checks it against `results/`). q518 and q701 are left out
+of the 4B draw because their reference query timed out on Kaggle.
+
+The saved runs are one 195 KB file, `demo/replay_runs.json`. The steps come from the run's trace. The result
+rows were not in the trace, so the saved queries were run again on the same databases to get them.
+
+**Data licence:** the questions, hints, reference queries and database rows in that file are from
+[BIRD Mini-Dev](https://github.com/bird-bench/mini_dev) (Li et al., "Can LLM Already Serve as A Database
+Interface? A BIg Bench for Large-Scale Database Grounded Text-to-SQLs", Advances in Neural Information
+Processing Systems 36), licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Changes: a
+selection of questions, with recorded agent runs added; e-mail addresses and phone numbers hidden; results cut
+to 200 rows. `demo/replay_runs.json` is shared under the same licence.
+
+### Live: ask your own question
 
 ```bash
 streamlit run demo/app.py

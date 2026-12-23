@@ -7,19 +7,18 @@ model on this computer gets more time per question, because a laptop is much slo
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))       # `streamlit run` only puts demo/ on the path
 
+from demo.render import LOCAL, SHOWN_ROWS, show_result, show_step  # noqa: E402
 from eval.run_bird import GOLD_FAILED, db_path, is_correct, load_items, split_items  # noqa: E402
 from harness import models  # noqa: E402
 from harness.env import load_env_file  # noqa: E402
@@ -31,10 +30,8 @@ DATA = Path(os.environ.get("SQLPILOT_DATA", ROOT / "data" / "minidev" / "MINIDEV
 DB_ROOT = DATA / "dev_databases"
 DEFAULT_MODEL = {"nebius": "Qwen/Qwen3-30B-A3B-Instruct-2507", "ollama": "qwen3:4b-instruct",
                  "groq": "openai/gpt-oss-120b", "llamacpp": "local"}
-LOCAL = {"ollama", "llamacpp"}
 LOCAL_SECONDS = 900                 # per question; the benchmark's A3 limit is 180
 OWN_QUESTION = "Write my own question"
-SHOWN_ROWS = 200
 
 
 class LiveTracer(Tracer):
@@ -58,72 +55,16 @@ def example_questions(data_file: str) -> dict[str, list[dict]]:
     return by_db
 
 
-def short(text: str, lines: int = 8) -> str:
-    rows = text.splitlines()
-    return "\n".join(rows[:lines] + ([f"... {len(rows) - lines} more lines"] if len(rows) > lines else []))
-
-
-def show_step(ev: dict) -> None:
-    """One agent event in plain words."""
-    if ev["event"] == "tool":
-        try:
-            args = json.loads(ev["arguments"] or "{}")
-        except json.JSONDecodeError:
-            args = {}
-        args = args if isinstance(args, dict) else {}
-        table = args.get("table", "?")
-        text = {"list_tables": "Listed the tables", "describe_table": f"Read the columns of `{table}`",
-                "sample_rows": f"Looked at example rows of `{table}`", "run_sql": "Ran a test query",
-                "final_answer": "Submitted an answer"}.get(ev["name"], f"Called `{ev['name']}`")
-        st.markdown(f"**Step {ev['step']}.** {text}" + ("" if ev["ok"] else " (it failed)"))
-        if args.get("sql"):
-            st.code(args["sql"], language="sql", wrap_lines=True)
-        if ev["name"] != "final_answer" or not ev["ok"]:
-            st.code(short(ev["output"]), language=None, wrap_lines=ev["name"] == "list_tables")
-    elif ev["event"] == "verdict":
-        said = {"pass": "looks right", "revise": "asked for a fix", "abstain": "cannot be answered"}
-        st.markdown(f"**Verifier:** {said.get(ev['verdict'], ev['verdict'])}. {ev['reason']}")
-
-
-def show_result(run: dict) -> None:
+def check(run: dict) -> dict:
+    """Add what the page shows next to an answer: its rows, and whether they match the reference."""
     res, db = run["result"], db_path(DB_ROOT, run["db_id"])
+    run["table"] = run["match"] = None
     if res["status"] == "answered":
-        st.success("Answer: the verifier passed this query.")
-        cols, rows = SQLSandbox(db).execute(res["sql"], max_rows=SHOWN_ROWS)
-        names = [c if cols.count(c) == 1 else f"{c} ({i + 1})" for i, c in enumerate(cols)]
-        st.dataframe(pd.DataFrame(rows[:SHOWN_ROWS], columns=names), hide_index=True)
-        if len(rows) > SHOWN_ROWS:
-            st.caption(f"First {SHOWN_ROWS} rows only.")
-        st.code(res["sql"], language="sql", wrap_lines=True)
-    elif res["status"] == "abstained":
-        st.warning("Not sure, so no answer. The verifier did not accept what the agent found.")
-        st.caption(res["detail"])
-    elif res["status"] == "budget":
-        st.warning(f"No answer: the agent reached its {res['detail']} first.")
-    elif res["detail"].startswith("APIConnectionError"):
-        provider = run["model"].split(":")[0]
-        st.error(f"Could not reach {provider}. " + (
-            "It has to be installed and running on this computer. Start it, or choose another model "
-            "provider on the left." if provider in LOCAL else "Check your internet connection."))
-    else:
-        st.error(f"The run stopped with an error. {res['detail']}")
-    if res["status"] in ("abstained", "budget") and res["sql"]:
-        with st.expander("The query it was holding"):
-            st.code(res["sql"], language="sql", wrap_lines=True)
-
-    if run["gold"] and res["status"] == "answered":
-        ok, note = is_correct(db, res["sql"], run["gold"])
-        if note.startswith(GOLD_FAILED):
-            st.info("This example could not be checked: the benchmark's own query failed.")
-        elif ok:
-            st.info("Checked: this matches the benchmark's reference answer.")
-        else:
-            st.error("Checked: this does not match the benchmark's reference answer, so our results would "
-                     "count it as a false success. The match is strict; compare the two queries yourself.")
-            with st.expander("The benchmark's reference query"):
-                st.code(run["gold"], language="sql", wrap_lines=True)
-    st.caption(f"{res['steps']} steps, {res['prompt_tokens'] + res['completion_tokens']:,} tokens, "
-               f"{res['seconds']:.1f} s, {run['model']}")
+        run["table"] = SQLSandbox(db).execute(res["sql"], max_rows=SHOWN_ROWS)
+        if run["gold"]:
+            ok, note = is_correct(db, res["sql"], run["gold"])
+            run["match"] = None if note.startswith(GOLD_FAILED) else ok
+    return run
 
 
 st.set_page_config(page_title="SQLPilot demo", layout="centered")
@@ -192,9 +133,9 @@ with answer_area.container():
             box.update(label="What the agent did", state="complete", expanded=False)
         # an edited example is a different question, so the reference answer no longer applies
         same = q == item.get("question", "").strip() and hint == item.get("evidence", "").strip()
-        st.session_state["run"] = {"question": q, "db_id": db_id, "model": f"{provider}:{model_name.strip()}",
-                                   "events": events, "result": result.to_dict(),
-                                   "gold": item["SQL"] if item and same else None}
+        st.session_state["run"] = check({
+            "question": q, "db_id": db_id, "model": f"{provider}:{model_name.strip()}", "events": events,
+            "result": result.to_dict(), "gold": item["SQL"] if item and same else None})
         show_result(st.session_state["run"])
     elif "run" in st.session_state:     # keep the last answer when another control changes
         last = st.session_state["run"]
