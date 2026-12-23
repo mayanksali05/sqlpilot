@@ -2,7 +2,8 @@
 
     streamlit run demo/app.py
 
-Runs the A3 agent (loop, context manager, verifier) exactly as the benchmark does.
+Runs the A3 agent (loop, context manager, verifier) as the benchmark does. The one difference: a
+model on this computer gets more time per question, because a laptop is much slower.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ DB_ROOT = DATA / "dev_databases"
 DEFAULT_MODEL = {"nebius": "Qwen/Qwen3-30B-A3B-Instruct-2507", "ollama": "qwen3:4b-instruct",
                  "groq": "openai/gpt-oss-120b", "llamacpp": "local"}
 LOCAL = {"ollama", "llamacpp"}
+LOCAL_SECONDS = 900                 # per question; the benchmark's A3 limit is 180
 OWN_QUESTION = "Write my own question"
 SHOWN_ROWS = 200
 
@@ -141,11 +143,12 @@ with st.sidebar:
     db_id = st.selectbox("Database", db_ids, index=db_ids.index("superhero") if "superhero" in db_ids else 0)
     st.caption("Tables: " + ", ".join(SQLSandbox(db_path(DB_ROOT, db_id)).list_tables()))
     names = list(models.PROVIDERS)
-    provider = st.selectbox("Model provider", names,
-                            index=names.index("nebius" if os.environ.get("NEBIUS_API_KEY") else "ollama"))
+    default = os.environ.get("SQLPILOT_PROVIDER") or ("nebius" if os.environ.get("NEBIUS_API_KEY") else "ollama")
+    provider = st.selectbox("Model provider", names, index=names.index(default))
     model_name = st.text_input("Model", DEFAULT_MODEL.get(provider, ""), key=f"model_{provider}")
     if provider in LOCAL:
-        st.caption(f"Free, but {provider} must be installed and running on this computer.")
+        st.caption(f"Free and private, but slow, and it can make a laptop hot. {provider} must be running "
+                   "on this computer.")
     else:
         st.caption(f"Your question and parts of the database are sent to {provider}, and may cost money.")
 
@@ -168,12 +171,15 @@ if asked:
 with answer_area.container():
     if asked:
         try:
-            model = models.ChatModel(provider, model_name.strip(), max_tokens=2048,
-                                     max_retries=0 if provider in LOCAL else 2)
+            local = provider in LOCAL
+            model = models.ChatModel(provider, model_name.strip(), max_tokens=2048, max_retries=0 if local else 2,
+                                     request_timeout_s=LOCAL_SECONDS if local else 120)
         except RuntimeError as e:       # the provider's API key is not set
             st.error(f"{e}. You can put it in a `.env` file in the project folder.")
             st.stop()
         cfg = AgentConfig.from_dict(yaml.safe_load((ROOT / "eval/configs/A3.yaml").read_text(encoding="utf-8")))
+        if local:
+            cfg.max_seconds = LOCAL_SECONDS
         sandbox = SQLSandbox(db_path(DB_ROOT, db_id), timeout_s=cfg.sql_timeout_s, max_rows=cfg.max_rows)
         q, hint, events = question.strip(), evidence.strip(), []
 

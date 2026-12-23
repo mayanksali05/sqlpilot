@@ -115,6 +115,7 @@ question + database
 | `eval/score.py` | Ablation table with bootstrap 95% confidence intervals |
 | `viewer/app.py` | Streamlit trace viewer |
 | `demo/app.py` | Live demo: ask a question and watch the agent work |
+| `demo/run_local.py` | Starts Ollama and the demo together |
 
 ## Setup
 
@@ -122,7 +123,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 51 tests, no model or API key needed
+pytest                          # 55 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
@@ -138,6 +139,18 @@ A3 agent. It ends with an answer, "not sure" when the verifier rejects the answe
 agent runs out of steps. For the benchmark's own questions, the page also compares the answer with the
 reference answer. It needs the benchmark data and a model: Ollama on your computer, or a provider's API key
 in `.env`. Hosted providers receive your question and parts of the database, and may charge for it.
+
+To run it free and offline, install [Ollama](https://ollama.com), download the model once, and start both
+together:
+
+```bash
+ollama pull qwen3:4b-instruct   # 2.5 GB
+python demo/run_local.py
+```
+
+This sets the 12K context the agent needs (Ollama's default on small GPUs is 4K) and gives each question 15
+minutes instead of the benchmark's 3. It is slow and hard on a small laptop: on a GTX 1650 (4 GB), four
+questions took 2 to 5 minutes each, with the GPU at about 93 °C and slowing itself down.
 
 ## Run
 
