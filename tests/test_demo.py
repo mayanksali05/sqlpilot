@@ -100,3 +100,19 @@ def test_model_error_is_shown_not_raised(ask):
 
 def test_plain_keeps_dollars_and_stars_as_text():
     assert plain("$8000 to $9000, COUNT(*)") == r"\$8000 to \$9000, COUNT(\*)"
+
+
+@pytest.mark.parametrize("keys, provider, model", [
+    (["AWS_BEARER_TOKEN_BEDROCK", "NEBIUS_API_KEY"], "bedrock", "qwen.qwen3-next-80b-a3b-instruct"),
+    (["NEBIUS_API_KEY"], "nebius", "Qwen/Qwen3-30B-A3B-Instruct-2507"),
+    ([], "ollama", "qwen3:4b-instruct"),
+])
+def test_starts_on_a_provider_you_have_a_key_for(ask, monkeypatch, keys, provider, model):
+    monkeypatch.setattr("harness.env.load_env_file", lambda *a: None)   # ignore a real .env
+    for name in ("SQLPILOT_PROVIDER", "AWS_BEARER_TOKEN_BEDROCK", "NEBIUS_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in keys:
+        monkeypatch.setenv(name, "test-key")
+    page = ask([answer(GOOD), PASS])
+    assert page.sidebar.selectbox[1].value == provider
+    assert page.sidebar.text_input[0].value == model

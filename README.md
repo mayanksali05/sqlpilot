@@ -110,7 +110,7 @@ question + database
 | `harness/verifier.py` | Rule checks + LLM judge: pass, revise or abstain |
 | `harness/budget.py` | Step, token and time limits |
 | `harness/tracing.py` | JSONL trace of every model call, tool call and verdict |
-| `harness/models.py` | One OpenAI-style client for Ollama, llama.cpp, Groq, Gemini, OpenRouter, Nebius |
+| `harness/models.py` | One OpenAI-style client for Ollama, llama.cpp, Groq, Gemini, OpenRouter, Nebius, Amazon Bedrock |
 | `eval/run_bird.py` | Resumable benchmark runner |
 | `eval/score.py` | Ablation table with bootstrap 95% confidence intervals |
 | `viewer/app.py` | Streamlit trace viewer |
@@ -126,7 +126,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 68 tests, no model or API key needed
+pytest                          # 73 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
@@ -172,6 +172,10 @@ A3 agent. It ends with an answer, "not sure" when the verifier rejects the answe
 agent runs out of steps. For the benchmark's own questions, the page also compares the answer with the
 reference answer. It needs the benchmark data and a model: Ollama on your computer, or a provider's API key
 in `.env`. Hosted providers receive your question and parts of the database, and may charge for it.
+
+For Amazon Bedrock, put a Bedrock API key in `.env` as `AWS_BEARER_TOKEN_BEDROCK`. The demo then starts with
+Qwen3 Next 80B in the Mumbai region. That model is not one of the benchmarked ones, so the results above do not
+apply to it.
 
 To run it free and offline, install [Ollama](https://ollama.com), download the model once, and start both
 together:
