@@ -168,7 +168,6 @@ td.null { color: var(--mute); }
   color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; }
 .ask textarea { resize: vertical; min-height: 74px; }
 .ask :is(select, input, textarea):focus-visible { outline: 2px solid var(--tool); outline-offset: 0; }
-.ask .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; }
 .ask .small { font-size: 13px; overflow-wrap: anywhere; }
 .go { margin-top: 16px; background: var(--tool); border-color: var(--tool); color: var(--on-tool); font-weight: 600; padding: 0 22px; }
 .go:hover:not(:disabled) { background: var(--tool); filter: brightness(1.08); }
@@ -496,7 +495,7 @@ function ending(run) {
 /** A model error in words that say how to fix it. */
 function whatToDo({ model: { provider: p } }, detail) {
   if (/^(APIConnectionError|APITimeoutError)/.test(detail)) return `Could not reach ${p.label}. ` + (p.local
-    ? "Is it running? Start it, or choose another model provider." : "Check your internet connection.");
+    ? "Is it running? Start it and ask again." : "Check your internet connection.");
   if (/^(AuthenticationError|PermissionDeniedError)/.test(detail)) return `${p.label} did not accept the key. Check ${p.key} in your .env file. It said: ${detail}`;
   return detail;
 }
@@ -816,27 +815,23 @@ function compose() {
   document.body.classList.remove("drawer", "home");
   document.body.classList.add("composing");
   const pick = (label, list, now, onchange) => h("label", null, label, h("select", { onchange: e => onchange(e.target.value) },
-    list.map(([value, text, disabled]) => h("option", { value, selected: value === now, disabled: !!disabled }, text))));
+    list.map(value => h("option", { value, selected: value === now }, value))));
   const go = h("button.btn.go", { type: "submit" }, "Ask");
   const going = h("p.small", null, "Another question is still running. Wait for it, or open it on the left and stop it.");
   const ready = () => { going.hidden = mine.every(r => r.result); go.disabled = !going.hidden || !p.ready || !draft.question.trim() || !draft.model.trim(); };
   const type = (name, tag, props) => h(tag, { value: draft[name], oninput: e => { draft[name] = e.target.value; ready(); }, ...props });
   const form = h("form.ask", { onsubmit: e => { e.preventDefault(); if (!go.disabled) ask(); } },
     h("h1", null, "Ask a question about a database"),
-    pick("Database", LIVE.databases.map(d => [d.id, d.id]), draft.db_id, id => {
+    pick("Database", LIVE.databases.map(d => d.id), draft.db_id, id => {
       if (draft.question_id) Object.assign(draft, { question: "", evidence: "", question_id: null });      // it was about the other database
       draft.db_id = id; compose(); }),
     h("p.small", null, `Tables: ${database().tables.join(", ")}`),
     h("label", null, "Question", type("question", "textarea", { rows: 3, placeholder: "Write your own, or pick an example on the left",
       onkeydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) form.requestSubmit(); } })),
     h("label", null, "Hint (optional: explains a term or a column)", type("evidence", "input")),
-    h("div.two", null,
-      pick("Model provider", LIVE.providers.map(x => [x.id, x.label + (x.ready ? "" : " (no key)"), !x.ready]), draft.provider, id => {
-        draft.provider = id; draft.model = provider().model; compose(); }),
-      h("label", null, "Model", type("model", "input", { spellcheck: false }))),
-    h("p.small", null, !p.ready ? `Put ${p.key} in your .env file to use ${p.label}, then start this page again.`
-      : p.local ? "Free and private, but slow, and it can make a laptop hot. It must be running on this computer."
-      : `Your question and parts of the database are sent to ${p.label}, and it may cost money.`),
+    h("label", null, "Model", type("model", "input", { spellcheck: false })),
+    !p.ready ? h("p.small", null, `Put ${p.key} in your .env file to use ${p.label}, then start this page again.`)
+      : p.local && h("p.small", null, "Free and private, but slow, and it can make a laptop hot. It must be running on this computer."),
     going, go);
   form.ready = ready;
   log.replaceChildren(form, credit());

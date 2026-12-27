@@ -213,6 +213,8 @@ def main() -> None:
     ap.add_argument("--no-browser", action="store_true", help="do not open the page")
     args = ap.parse_args()
     load_env_file(ROOT / ".env")
+    if (provider := agent.default_provider()) not in PROVIDERS:
+        sys.exit(f"SQLPILOT_PROVIDER is {provider!r}. Use one of: {', '.join(PROVIDERS)}")
     data = agent.data_dir()
     if not (data / "mini_dev_sqlite.json").exists():
         sys.exit(f"No benchmark data in {data}. See data/README.md to download it.")
