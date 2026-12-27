@@ -103,10 +103,15 @@ class Demo:
         if (item.get("db_id"), item.get("question", "").strip(), item.get("evidence", "").strip()) != (
                 ask["db_id"], question, hint):
             item = {}           # an edited example is a different question
-        run = {"result": res, "table": None, "gold": item.get("SQL"), "gold_table": None, "match": None,
+        run = {"result": res, "table": None, "held": None, "gold": item.get("SQL"), "gold_table": None, "match": None,
                "question_id": item.get("question_id"), "difficulty": item.get("difficulty")}
         if res["status"] == "answered":
             run["table"] = rows_of(db, res["sql"])
+        elif res["sql"]:
+            try:
+                run["held"] = rows_of(db, res["sql"])
+            except Exception:       # it was held back, so it may not even run
+                pass
         if item:
             ok, note = is_correct(db, res["sql"], item["SQL"])
             if not note.startswith(GOLD_FAILED):

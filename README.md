@@ -128,12 +128,14 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 85 tests, no model or API key needed
+pytest                          # 88 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
 
 ## Demo
+
+![The demo's opening page: 171 wrong answers before the verifier and 113 after, and how the harness works](docs/demo.png)
 
 ### Replay: no model, key or download
 
@@ -141,18 +143,21 @@ Get the data: see `data/README.md`.
 streamlit run demo/replay.py
 ```
 
-Pick a saved question and watch what the A3 agent really did, step by step: what it thought, the tables it
-read, the queries it ran, the answer it wrote and what the verifier said, with its step, token and time budget
-next to it. It ends with the agent's answer beside the reference answer. You can pause, change the speed or jump
-to any step. The sun or moon button at the top switches between light and dark. These are recorded runs from the test split, not live answers. There are 15 from the Qwen3-30B API run and 15 from the Qwen3-4B run, drawn
-at random with a fixed seed so that right, wrong, "not sure" and "no answer" keep the same shares as in the
-full run (`pick()` in `demo/build_replay.py`; a test checks it against `results/`). q518 and q701 are left out
-of the 4B draw because their reference query timed out on Kaggle.
+It opens on a page about the project: how the harness works, the results, and four runs to start with. Then
+pick any saved question and watch what the A3 agent really did, step by step: what it thought, the tables it
+read, the queries it ran, the answer it wrote and what the verifier said, with its step, token and time
+budget next to it. It ends with the agent's answer beside the reference answer. You can pause, change the
+speed or jump to any step. The sun or moon button at the top switches between light and dark, and the button
+next to it opens a recording view: larger text and no lists at the side. These are recorded runs from the
+test split, not live answers. There are 15 from the Qwen3-30B API run and 15 from the Qwen3-4B run, drawn at
+random with a fixed seed so that right, wrong, "not sure" and "no answer" keep the same shares as in the
+full run (`pick()` in `demo/build_replay.py`; a test checks it against `results/`). q518 and q701 are left
+out of the 4B draw because their reference query timed out on Kaggle.
 
 "Thinking" is the text the model wrote before a tool call. It is shown only where the trace has some: in 10 of
 the 15 Qwen3-30B runs and 2 of the 15 Qwen3-4B runs. The times are the recorded ones; long waits play faster.
 
-The saved runs are one 252 KB file, `demo/replay_runs.json`. The steps, times and tokens come from the run's
+The saved runs are one 264 KB file, `demo/replay_runs.json`. The steps, times and tokens come from the run's
 trace. The result rows were not in the trace, so the saved queries were run again on the same databases to get
 them.
 

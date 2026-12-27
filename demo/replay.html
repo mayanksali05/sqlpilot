@@ -7,6 +7,7 @@
 <!--
   The replay page. demo/replay.py puts demo/replay_runs.json in the data tag below and shows the result.
   demo/live.py serves the same page with DATA.live set, which adds the Live tab: ask and watch.
+  It opens on a page about the project; its numbers come from results/ through demo/build_replay.py.
   Colour means the same thing everywhere: blue = the agent's tools, amber = the verifier,
   green / red = matches / does not match the reference.
   Text from the data only ever goes in through textContent, never innerHTML.
@@ -39,10 +40,12 @@ p + p { margin-top: .6em; }
 /* ---- runs ---- */
 #rail { background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .brand { padding: 18px 16px 12px; position: relative; }
-#theme { position: absolute; top: 14px; right: 12px; width: 32px; height: 32px; padding: 0; border-radius: 7px; color: var(--mute); }
-#theme:hover { background: var(--hover); color: var(--text); }
-#theme svg { display: block; margin: auto; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.brand b { font-size: 18px; letter-spacing: -.01em; }
+.brand > button:not(.tool) { font-size: 18px; font-weight: 700; letter-spacing: -.01em; padding: 0; }
+.brand > button:not(.tool):hover { color: var(--tool); }
+.brand > div { position: absolute; top: 14px; right: 12px; display: flex; }
+.tool { width: 32px; height: 32px; padding: 0; border-radius: 7px; color: var(--mute); }
+.tool:hover { background: var(--hover); color: var(--text); }
+.tool svg { display: block; margin: auto; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .brand p { color: var(--mute); font-size: 13px; }
 #models { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 16px 8px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 #models button { padding: 6px 4px; font-size: 13px; color: var(--mute); }
@@ -77,7 +80,18 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #track button::after { content: ""; position: absolute; inset: 11px 0; border-radius: 2px; background: var(--c); opacity: .28; transition: opacity .2s; }
 #track button.done::after { opacity: 1; }
 #track button:hover::after { inset: 7px 0; }
-#mini { display: none; padding: 6px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; gap: 16px; }
+#strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; padding: 7px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
+#mini { display: none; gap: 16px; margin-left: auto; }
+#leave { display: none; }
+/* which part of the harness is at work right now */
+#stages { display: flex; flex-wrap: wrap; align-items: center; margin: 0; padding: 0; list-style: none; }
+#stages li { display: flex; align-items: center; gap: 7px; padding: 2px 10px; border: 1px solid transparent; border-radius: 6px; }
+#stages li:first-child { margin-left: -10px; }
+#stages li + li { margin-left: 24px; position: relative; }
+#stages li + li::before { content: ""; position: absolute; right: calc(100% + 5px); top: 50%; width: 14px; height: 1px; background: var(--mute); }
+#stages li i { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--c); }
+#stages li[aria-current] { color: var(--text); font-weight: 600; background: var(--panel); border-color: var(--c); }
+#stages li[aria-current] i { background: var(--c); }
 
 /* ---- transcript ---- */
 #log { flex: 1; overflow-y: auto; scrollbar-gutter: stable; padding: 26px 24px 80px; }
@@ -134,6 +148,7 @@ td.null { color: var(--mute); }
 .is-verdict .card { border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 0 8px 8px 0; background: var(--panel); padding: 10px 14px 12px; }
 .is-verdict .head b { color: var(--verify); }
 .is-verdict .prose { margin-top: 4px; }
+.is-verdict summary { cursor: pointer; color: var(--tool); font-size: 13px; margin-top: 4px; }
 
 #end { margin-top: 18px; border: 1px solid var(--c); border-radius: 10px; background: var(--panel); padding: 16px 18px 18px; }
 #end h2 { font-size: 18px; margin: 0; color: var(--c); line-height: 1.35; }
@@ -145,8 +160,8 @@ td.null { color: var(--mute); }
 #follow { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel); box-shadow: 0 2px 10px rgb(0 0 0 / .18); }
 #follow[hidden] { display: none; }
 /* ---- ask a live question ---- */
-.composing :is(#play, #track, #speed, #skip, #mini) { display: none; }
-@media (min-width: 761px) { .composing #bar { display: none; } }
+.composing :is(#play, #track, #speed, #skip, #strip) { display: none; }
+@media (min-width: 761px) { .composing:not(.present) #bar { display: none; } }
 .new span { color: var(--tool); font-weight: 600; }
 .ask label { display: block; margin-top: 14px; font-size: 13px; color: var(--mute); }
 .ask :is(select, input, textarea) { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font: 14.5px/1.45 var(--sans);
@@ -180,6 +195,83 @@ dl { margin: 0; }
 dt { color: var(--mute); font-size: 12.5px; }
 dd { margin: 0 0 9px; overflow-wrap: anywhere; }
 
+/* ---- the opening page ---- */
+#home { display: none; height: 100vh; height: 100dvh; overflow-y: auto; font-size: 15.5px; }
+.home #home { display: block; }
+.home #app { display: none; }
+#home > * { width: min(1076px, 100% - 64px); margin-left: auto; margin-right: auto; }
+#home header { display: flex; align-items: center; gap: 18px; padding-top: 18px; }
+#home header b { font-size: 18px; letter-spacing: -.01em; margin-right: auto; }
+#home h2 { font-size: 19px; line-height: 1.35; margin: 0; letter-spacing: -.005em; }
+#home h2 + p { color: var(--mute); margin-top: 4px; }
+.lead { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px; align-items: center; padding-top: 40px; padding-bottom: 44px; }
+.lead h1 { font-size: clamp(29px, 3.5vw, 42px); line-height: 1.14; letter-spacing: -.022em; font-weight: 650; margin: 0; text-wrap: balance; }
+.lead h1 + p { font-size: 17px; line-height: 1.55; color: var(--mute); margin-top: 16px; max-width: 34em; }
+.do { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.do .btn { height: 42px; padding: 0 18px; font-size: 15px; border-radius: 8px; }
+.do .btn:first-child { background: var(--tool); border-color: var(--tool); color: var(--on-tool); font-weight: 600; }
+.do .btn:first-child:hover { filter: brightness(1.08); }
+.found { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px 22px; }
+.found h2 { font-size: 15px !important; }
+.found dl { display: grid; gap: 14px; margin: 16px 0; }
+.found dt { font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.found dd { margin: 0; font-size: 50px; line-height: 1.08; font-weight: 650; letter-spacing: -.03em; }
+.found dd s { text-decoration: none; color: var(--mute); font-weight: 400; }
+.found dd small { font-size: 26px; font-weight: 400; color: var(--mute); margin: 0 10px; letter-spacing: 0; vertical-align: .14em; }
+.found p { color: var(--mute); font-size: 14px; }
+.band { border-top: 1px solid var(--line); padding-top: 34px; padding-bottom: 38px; }
+.flow { display: grid; grid-template-columns: .85fr 26px 1.1fr 26px 2.1fr 26px 1.1fr 26px .95fr; margin-top: 20px; }
+.flow .box { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--c, var(--line)); border-radius: 8px; padding: 11px 14px 13px; }
+.flow .box b { font-size: 15px; }
+.flow .box p { font-size: 13.5px; line-height: 1.45; color: var(--mute); margin-top: 3px; }
+.flow .pair { display: grid; grid-template-columns: 1fr 26px 1fr; padding: 9px; border: 1px dashed var(--line); border-radius: 11px; background: var(--rail); }
+.flow .to { align-self: center; height: 1.5px; background: var(--mute); position: relative; margin: 0 4px; }
+.flow .to::after, .flow .to.both::before { content: ""; position: absolute; right: 0; top: -3px; width: 6px; height: 6px; border: solid var(--mute); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.flow .to.both::before { right: auto; left: 0; transform: rotate(-135deg); }
+.flow .back { grid-column: 5 / 8; margin: 0 17% 0 32%; height: 25px; border: 1.5px solid var(--verify); border-top: 0; border-radius: 0 0 8px 8px; position: relative; margin-top: 5px; }
+.flow .back::before { content: ""; position: absolute; left: -4.5px; top: 0; width: 6px; height: 6px; border: solid var(--verify); border-width: 1.5px 0 0 1.5px; transform: rotate(45deg); }
+.flow .why { grid-column: 5 / 8; margin: 6px 0 0 15%; text-align: center; font-size: 13.5px; color: var(--mute); }
+.parts { width: 100%; font: inherit; margin-top: 18px; table-layout: fixed; }
+.parts :is(th, td) { font: inherit; padding: 8px 18px 8px 0; white-space: normal; max-width: none; overflow: visible; position: static; background: none; box-shadow: none; border-top: 0; color: var(--text); }
+.parts thead th { font-size: 14px; color: var(--mute); border-bottom: 1px solid var(--line); }
+.parts thead i { margin-right: 7px; display: inline-block; }
+.parts tbody th { width: 27%; }
+.parts tbody tr:last-child th { font-weight: 600; }
+.parts td > span { display: flex; align-items: center; gap: 8px; }
+.parts td i { height: 14px; background: var(--c); border-radius: 0 4px 4px 0; flex: none; }
+.small { color: var(--mute); font-size: 13.5px; margin-top: 14px !important; max-width: 62em; }
+.picks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.picks button { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 15px; display: flex; flex-direction: column; gap: 6px; }
+.picks button:hover { border-color: var(--tool); }
+.picks b { display: flex; align-items: center; gap: 8px; }
+.picks span { color: var(--mute); font-size: 14px; line-height: 1.5; }
+.picks em { font-style: normal; color: var(--tool); font-size: 14px; margin-top: auto; padding-top: 4px; }
+@media (max-width: 960px) {
+  .lead { grid-template-columns: minmax(0, 1fr); gap: 30px; padding-top: 28px; padding-bottom: 32px; }
+  .flow { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .flow > .to, .flow .back { display: none; }
+  .flow .why { grid-column: auto; margin: 0; text-align: left; }
+  .picks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  #home > * { width: calc(100% - 32px); }
+  .flow .pair { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .flow .pair .to { display: none; }
+  .picks { grid-template-columns: minmax(0, 1fr); }
+  .parts tbody th { width: 34%; }
+  .parts :is(th, td) { padding-right: 8px; font-size: 13.5px; }
+  .parts td > span { gap: 5px; }
+}
+
+/* ---- recording view: one run, larger, nothing beside it ---- */
+.present #app { grid-template-columns: minmax(0, 1fr); }
+.present :is(#rail, #panel) { display: none; }
+.present #mini { display: flex; }
+.present #leave { display: inline-flex; margin-left: auto; }
+.present #log:not(:has(#end)) div.ask { position: sticky; top: -26px; z-index: 2; padding: 11px 18px 12px; box-shadow: 0 6px 14px -8px rgb(0 0 0 / .25); }
+.present #log:not(:has(#end)) div.ask p { margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 1000px) { .present main { zoom: 1.35; } }
+
 @media (max-width: 1080px) {
   #app { grid-template-columns: 272px minmax(0, 1fr); }
   #panel { display: none; }
@@ -193,7 +285,11 @@ dd { margin: 0 0 9px; overflow-wrap: anywhere; }
   #bar { flex-wrap: wrap; padding: 8px 14px 2px; }
   #track { order: 9; flex-basis: 100%; margin: 0; }
   #skip { margin-left: auto; }
-  #mini { padding: 4px 14px 8px; }
+  #strip { padding: 4px 14px 8px; }
+  #stages li { padding: 2px 6px; gap: 5px; }
+  #stages li:first-child { margin-left: -6px; }
+  #stages li + li { margin-left: 12px; }
+  #stages li + li::before { right: calc(100% + 2px); width: 8px; }
   #log { padding: 16px 14px 90px; }
   .item { padding-left: 22px; }
 }
@@ -202,9 +298,11 @@ dd { margin: 0 0 9px; overflow-wrap: anywhere; }
 <script>try { document.documentElement.style.colorScheme = localStorage.getItem("theme") || ""; } catch { /* storage is off */ }</script>
 </head>
 <body>
+<div id="home"></div>
 <div id="app">
   <aside id="rail" aria-label="Saved runs">
-    <div class="brand"><button id="theme"></button><b>SQLPilot</b><p>An agent that answers questions with SQL, and a verifier that can say no.</p></div>
+    <div class="brand"><button id="about-project" title="About this project">SQLPilot</button>
+      <div><button class="tool" id="present"></button><button class="tool theme" id="theme"></button></div><p>An agent that answers questions with SQL, and a verifier that can say no.</p></div>
     <div id="models" role="group" aria-label="Model that made the runs"></div>
     <nav id="runs"></nav>
     <details id="about"><summary>About these runs</summary><div></div></details>
@@ -216,8 +314,9 @@ dd { margin: 0 0 9px; overflow-wrap: anywhere; }
       <div id="track" role="group" aria-label="Steps of this run"></div>
       <button class="btn" id="speed" title="Playback speed"></button>
       <button class="btn" id="skip">Skip to result</button>
+      <button class="btn" id="leave" title="Leave the recording view (Esc)">Exit</button>
     </div>
-    <div id="mini"></div>
+    <div id="strip"><ol id="stages" aria-label="Part of the harness at work"></ol><div id="mini"></div></div>
     <div id="stage">
       <div id="log" tabindex="0" aria-label="What the agent did"></div>
       <button class="btn" id="follow" hidden>Jump to latest</button>
@@ -328,6 +427,12 @@ const NOW = { typed: "Replying in text", sql: "Writing a query", answer: "Writin
 const HUE = { think: "think", typed: "tool", look: "look", sql: "tool", answer: "tool", verdict: "verify" };
 const SAID = { pass: ["passed the answer", "good"], revise: ["sent it back for a fix", "verify"], abstain: ["said it cannot be answered", "verify"] };
 
+/** A verdict's reason. The small model sometimes argues with itself for a page, so a long one folds. */
+function folded(text) {
+  if (text.length < 500) return prose(text);
+  const cut = text.lastIndexOf(". ", 330) + 1 || 330;
+  return [...prose(text.slice(0, cut)), h("details", null, h("summary", null, "Show the rest of what it said"), h("div", null, prose(text.slice(cut))))];
+}
 /** The element for a frame. `type` is {node, text, paint} when it can be written out on screen. */
 function draw(f) {
   const { ev, kind } = f, time = f.wait >= .05 && h("time", { title: "Recorded time" }, secs(f.wait));
@@ -353,7 +458,7 @@ function draw(f) {
   if (kind === "verdict") {
     const [said, hue] = SAID[ev.verdict] || [ev.verdict, "verify"];
     return { el: h("div.item.is-verdict", { c: hue }, h("div.card", null,
-      head(h("b", null, "Verifier"), h("span", null, said)), h("div.prose", null, prose(ev.reason)))) };
+      head(h("b", null, "Verifier"), h("span", null, said)), h("div.prose", null, folded(ev.reason)))) };
   }
   return { el: ending(run) };
 }
@@ -380,7 +485,7 @@ function ending(run) {
   const blocks = [];
   if (run.table) blocks.push(block("The agent's answer", res.sql, run.table));
   else if (res.sql) {
-    blocks.push(block("The query it was holding", res.sql));
+    blocks.push(block(outcome === "not sure" ? "The answer it held back" : "The query it was holding", res.sql, run.held));
     if (match !== null) text += ` The query it was holding does ${match ? "" : "not "}match the reference.`;
   }
   if (run.gold) blocks.push(block("The benchmark's reference", run.gold, run.gold_table));
@@ -398,6 +503,20 @@ function whatToDo({ model: { provider: p } }, detail) {
 
 // ---- state and playback -----------------------------------------------------
 let model, run, frames, at = 0, playing = 0, speed = 1, follow = true;
+let waiting = null;            // the part that is working on the next step, while the page waits for it
+const PART = { think: "Model", typed: "Model", answer: "Model", look: "Tools", sql: "Tools", verdict: "Verifier", end: "Result" };
+function stages() {
+  const seen = (frames || []).slice(0, at), now = waiting || (at ? PART[frames[at - 1].kind] : null);
+  const calls = seen.filter(f => PART[f.kind] === "Tools").length, checks = seen.filter(f => f.kind === "verdict").length;
+  $("stages").replaceChildren(...[["Model", "think"], ["Tools", "tool", calls], ["Verifier", "verify", checks],
+    ["Result", now === "Result" ? COLOR[run.outcome] : "line"]].map(([part, c, n]) =>
+    h("li", { c, ...(part === now && { "aria-current": "step" }) }, h("i"), n ? `${part} ${n}×` : part)));
+}
+/** Called while waiting. The last part stays lit for a moment, so a quick tool call can be seen. */
+function wait4(kind, ms) {
+  const part = kind === "verdict" ? "Verifier" : "Model";
+  if (ms > 350 && waiting !== part) { waiting = part; stages(); }
+}
 const log = $("log");
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const toEnd = () => { if (follow) log.scrollTop = log.scrollHeight; };
@@ -422,7 +541,7 @@ const credit = () => !run || run.live ? h("p.credit", null, "The databases, exam
 
 /** Show the first `n` frames at once, without animation. */
 function drawTo(n) {
-  at = n;
+  at = n; waiting = null;
   log.replaceChildren(...intro(), ...frames.slice(0, n).map(f => {
     const d = draw(f);
     if (d.type) d.type.node.replaceChildren(...d.type.paint(d.type.text));
@@ -445,13 +564,14 @@ async function play() {
       const ms = Math.min(Math.max(f.wait * 1000, 260), LONGEST_WAIT) / speed, t0 = performance.now();
       for (let t = 0; t < ms; t = performance.now() - t0) {
         clock.textContent = secs(f.wait * Math.min(t / ms, 1));
+        wait4(f.kind, t);
         await wait(50);
         if (!alive()) return;
       }
       busy.remove();
     }
     const d = draw(f);
-    at++;
+    at++; waiting = null; stages();
     if (d.type) await write(f.kind, d, alive); else add(d.el);
     if (!alive()) return;
     status();
@@ -470,7 +590,7 @@ async function watch() {
   while (at < frames.length || running()) {
     if (at < frames.length) {
       const f = frames[at], d = draw(f);
-      at++;
+      at++; waiting = null; stages();
       if (d.type) await write(f.kind, d, alive, at < frames.length ? 4 : 1); else add(d.el);      // catch up if behind
       if (!alive()) return;
       status();
@@ -482,6 +602,7 @@ async function watch() {
     add(busy);
     while (at >= frames.length && running()) {
       clock.textContent = secs((performance.now() - t0) / 1000);
+      wait4(checking ? "verdict" : "model", performance.now() - t0);
       status();
       await wait(150);
       if (!alive()) return;
@@ -549,12 +670,13 @@ function status() {
     run && h("h2", null, "Run"),
     run && h("dl", null, [["Model", model.name], [busy ? "Running on" : "Ran on", cap(model.ran_on)], ["Database", run.db_id], ["Difficulty", run.difficulty],
       ["Question", run.question_id ? `BIRD Mini-Dev ${run.question_id}` : !busy && "Your own"]].filter(([, v]) => v).flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)]))).childNodes);
+  stages();
   $("mini").replaceChildren(h("span", null, `Step ${f.step} of ${max.max_steps}`), h("span", null, `${f.tokens.toLocaleString("en")} tokens`),
     h("span", null, secs(f.at)));
 }
 function select(r, autoplay = true) {
   playing = 0; run = r; frames = framesOf(r); model = r.model || model;
-  document.body.classList.remove("drawer", "composing");
+  document.body.classList.remove("drawer", "composing", "home");
   mark(r);
   track();
   if (r.live) {       // still going: catch up and keep watching. Done: straight to the result
@@ -596,6 +718,67 @@ function pickModel(m, autoplay = true) {
   select($("runs").querySelector(".run").run, autoplay);
 }
 
+// ---- the opening page -----------------------------------------------------------
+const REPO = "https://github.com/mayanksali05/sqlpilot";
+const SMALL = DATA.models.find(m => m.name.includes("-4B")), BIG = DATA.models.find(m => m !== SMALL);
+const PICKS = [      // from the saved runs of the small model, one of each kind; tests/test_replay.py checks them
+  [169, "It stops a wrong answer", "The agent was about to say that loans grew by 0%. The right answer is 25.3%. The verifier spotted the bad join, so the user gets “not sure”."],
+  [1376, "It gets one right", "It finds the closed event that spent the largest share of its budget, and the verifier passes the answer."],
+  [1531, "It misses a wrong one", "The verifier asks for one fix, then passes an answer that does not match the reference."],
+  [92, "It rejects a right one", "The first answer, 69 districts, was right. The verifier sent it back and the fixes made it worse. This is the price."],
+];
+const watchPick = id => { pickModel(SMALL, false); select(SMALL.runs.find(r => r.question_id === id)); };
+
+function home() {
+  const t = SMALL.test, v = t.verifier, b = BIG.test.verifier, n = t.questions;
+  const link = (text, href, cls = "") => h("a" + cls, { href, target: "_blank", rel: "noopener" }, text);
+  const change = (label, c, [before, after]) => [h("dt", { c }, h("i.dot"), label), h("dd", null, h("s", null, before), h("small", null, "→"), after)];
+  const box = (title, text, c) => h("div.box", c ? { c } : null, h("b", null, title), h("p", null, text));
+  const parts = [["A0", "Model alone"], ["A1", "+ loop and tools"], ["A2", "+ context manager"], ["A3", "+ verifier"]]
+    .map(([k, label]) => { const o = t.configs[k]; return [label, o.right, o.wrong, o["not sure"] + o["no answer"]]; });
+  const most = Math.max(...parts.flatMap(p => p.slice(1)));
+  const bar = (count, c) => h("td", { c, title: `${count} of ${n} questions (${(100 * count / n).toFixed(1)}%)` },
+    h("span", null, h("i", { style: `width:calc((100% - 34px) * ${count / most})` }), count));
+  $("home").replaceChildren(
+    h("header", null, h("b", null, "SQLPilot"), link("Code on GitHub", REPO), h("button.tool.theme")),
+    h("section.lead", null,
+      h("div", null,
+        h("h1", null, "Ask a database a question. Get an answer, or an honest “not sure”."),
+        h("p", null, "SQLPilot is an AI agent that writes SQL, tests it and fixes it. I built everything around the model from scratch: the loop, the tools, the context manager, and a verifier that can refuse an answer. The model is a small open one, Qwen3 4B."),
+        h("div.do", null, h("button.btn", { onclick: () => watchPick(PICKS[0][0]) }, "Watch it stop a wrong answer"),
+          LIVE ? h("button.btn", { id: "ask-live", onclick: openLive }, "Ask it a question") : h("button.btn", { onclick: () => pickModel(SMALL, false) }, "See all runs"))),
+      h("div.found", null, h("h2", null, `${n} test questions, before and after the verifier`),
+        h("dl", null, change("Wrong answers", "bad", v.wrong), change("Right answers", "good", v.right)),
+        h("p", null, `It rejected ${v.rejected.wrong} of the ${v.wrong[0]} wrong answers, and also ${v.rejected.right} of the ${v.right[0]} right ones. It helps, but it is not free.`))),
+    h("section.band", null, h("h2", null, "How it works"),
+      h("p", null, `Every question gets a budget: ${SMALL.limits.max_steps} steps, ${SMALL.limits.max_tokens.toLocaleString("en")} tokens and ${SMALL.limits.max_seconds / 60} minutes.`),
+      h("div.flow", null,
+        box("Question", "In plain English"), h("i.to"),
+        box("Context manager", "Picks the tables that matter and shortens old results", "look"), h("i.to"),
+        h("div.pair", null, box("Model", "Decides the next step", "think"), h("i.to.both"), box("Tools", "Look at tables and run test queries, read-only", "tool")), h("i.to"),
+        box("Verifier", "Runs rule checks, then asks the model to judge the answer", "verify"), h("i.to"),
+        box("Answer", "or “not sure”", "good"),
+        h("i.back"), h("p.why", null, "Not good enough? It goes back for a fix, twice at most."))),
+    h("section.band", null, h("h2", null, "What each part added"),
+      h("p", null, `The same ${n} benchmark questions each time, none of them used for tuning.`),
+      h("table.parts", null,
+        h("thead", null, h("tr", null, h("th", null, "Version"), [["Right", "good"], ["Wrong", "bad"], ["No answer", "think"]].map(([x, c]) => h("th", { c }, h("i.dot"), x)))),
+        h("tbody", null, parts.map(([label, right, wrong, none]) => h("tr", null, h("th", { scope: "row" }, label), bar(right, "good"), bar(wrong, "bad"), bar(none, "think"))))),
+      h("p.small", null, `Right is strict: exactly the same rows as the benchmark's reference query. The last version also has larger limits, so the before and after numbers above are the fair test of the verifier. Two questions could not be graded in the first three versions and count as wrong. With a larger 30B model the verifier did the same with a smaller gain: ${b.wrong[0]} to ${b.wrong[1]} wrong, and ${b.right[0]} to ${b.right[1]} right.`)),
+    h("section.band", null, h("h2", null, "Watch a real run"),
+      h("p", null, `I picked these four to show what can happen, good and bad. The full list has ${sum(Object.fromEntries(DATA.models.map((m, i) => [i, m.runs.length])))} runs, drawn at random.`),
+      h("div.picks", null, PICKS.map(([id, title, text]) => h("button", { c: COLOR[SMALL.runs.find(r => r.question_id === id).outcome], onclick: () => watchPick(id) },
+        h("b", null, h("i.dot"), title), h("span", null, text), h("em", null, "Watch this run")))),
+      h("p.small", null, "Questions and databases: ", link("BIRD Mini-Dev", "https://github.com/bird-bench/mini_dev"), " (CC BY-SA 4.0). Its authors do not endorse this page. Built by ", link("mayanksali05", "https://github.com/mayanksali05"), ".")));
+}
+function openHome() {
+  if (playing && !running()) pause();
+  playing = 0;
+  document.body.classList.remove("drawer");
+  document.body.classList.add("home");
+  $("home").scrollTop = 0;
+}
+
 // ---- live questions (demo/live.py) ---------------------------------------------
 const TAB = { live: true };       // stands for the Live tab where a saved model stands for its own
 const mine = [];                  // the live runs of this visit, newest first
@@ -630,7 +813,7 @@ function compose() {
   playing = 0; run = null; frames = []; at = 0;
   const p = provider();
   model = { limits: p.limits };
-  document.body.classList.remove("drawer");
+  document.body.classList.remove("drawer", "home");
   document.body.classList.add("composing");
   const pick = (label, list, now, onchange) => h("label", null, label, h("select", { onchange: e => onchange(e.target.value) },
     list.map(([value, text, disabled]) => h("option", { value, selected: value === now, disabled: !!disabled }, text))));
@@ -720,23 +903,40 @@ const darkSystem = matchMedia("(prefers-color-scheme: dark)"), root = document.d
 const isDark = () => root.style.colorScheme ? root.style.colorScheme === "dark" : darkSystem.matches;
 function themeButton() {
   const label = isDark() ? "Switch to light mode" : "Switch to dark mode";
-  $("theme").replaceChildren(icon(isDark() ? SUN : MOON, 20));
-  $("theme").title = label; $("theme").setAttribute("aria-label", label);
+  document.querySelectorAll(".theme").forEach(b => {
+    b.replaceChildren(icon(isDark() ? SUN : MOON, 20));
+    b.title = label; b.setAttribute("aria-label", label);
+    b.onclick = () => {
+      root.style.colorScheme = isDark() ? "light" : "dark";
+      try { localStorage.setItem("theme", root.style.colorScheme); } catch { /* it still changes for this visit */ }
+      themeButton();
+    };
+  });
 }
-$("theme").onclick = () => {
-  root.style.colorScheme = isDark() ? "light" : "dark";
-  try { localStorage.setItem("theme", root.style.colorScheme); } catch { /* it still changes for this visit */ }
-  themeButton();
-};
 darkSystem.onchange = themeButton;
+home();
 themeButton();
+
+// recording view: full screen where the browser allows it, and Esc leaves it
+function present(on) {
+  if (document.body.classList.contains("present") === on) return;
+  document.body.classList.toggle("present", on);
+  if (on) root.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen();
+  toEnd();
+}
+$("present").replaceChildren(icon("M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5", 20));
+$("present").title = "Recording view: larger, without the lists"; $("present").setAttribute("aria-label", $("present").title);
+$("present").onclick = () => present(true);
+$("leave").onclick = () => present(false);
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) present(false); });
+$("about-project").onclick = openHome;
 $("play").onclick = () => running() ? run.stop.abort() : playing ? pause() : play();
 $("skip").onclick = () => { playing = 0; seek(frames.length); };
 $("speed").onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; $("speed").textContent = `${speed}×`; };
 $("speed").textContent = "1×";
 $("open").onclick = e => { document.body.classList.add("drawer"); e.stopPropagation(); };
 document.addEventListener("click", e => { if (!$("rail").contains(e.target)) document.body.classList.remove("drawer"); });
-document.addEventListener("keydown", e => { if (e.key === "Escape") document.body.classList.remove("drawer"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { document.body.classList.remove("drawer"); present(false); } });
 // reading back stops the follow; scrolling to the end picks it up again
 log.addEventListener("wheel", e => { if (e.deltaY < 0) follow = false; }, { passive: true });
 log.addEventListener("touchmove", () => { follow = false; }, { passive: true });
@@ -745,7 +945,8 @@ log.addEventListener("scroll", () => {
   $("follow").hidden = follow || !playing;
 }, { passive: true });
 $("follow").onclick = () => { follow = true; toEnd(); };
-if (LIVE) openLive(); else pickModel(DATA.models[0], !matchMedia("(prefers-reduced-motion: reduce)").matches);
+if (LIVE) openLive(); else pickModel(DATA.models[0], false);
+openHome();
 </script>
 </body>
 </html>

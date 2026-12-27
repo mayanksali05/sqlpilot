@@ -73,6 +73,7 @@ def test_other_outcomes(site):
     assert lines(site, [answer(WRONG), PASS])[-1]["run"]["outcome"] == "wrong"
     unsure = lines(site, [answer(WRONG), REVISE] * 3)[-1]["run"]
     assert (unsure["outcome"], unsure["table"], unsure["match"]) == ("not sure", None, False)
+    assert unsure["held"] == [["COUNT(*)"], [[3]]]
     broken = lines(site, [])[-1]["run"]         # the scripted model has nothing to say
     assert (broken["outcome"], broken["result"]["status"]) == ("no answer", "error")
 
@@ -173,6 +174,7 @@ def test_ask_and_watch_in_a_browser(site, tmp_path, monkeypatch):
     monkeypatch.setattr(models, "ChatModel", lambda *a, **k: models_said.pop(0))
     script = """
         const seen = {};
+        $("ask-live").click();
         seen.first = log.innerText; seen.composing = getComputedStyle($("play")).display;
         [...document.querySelectorAll(".run")].at(-1).click();
         document.querySelector(".go").click();
