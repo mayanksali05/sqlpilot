@@ -175,10 +175,12 @@ python demo/live.py
 ```
 
 This opens the same page with a "Live" tab. Pick a database, choose one of the benchmark's dev questions or
-write your own, and watch each step of the A3 agent as it happens. You can stop a run at any time. It ends with an answer, "not sure" when the verifier rejects the answer, or "no answer" when the
-agent runs out of steps. For the benchmark's own questions, the page also compares the answer with the
-reference answer. It needs the benchmark data and a model: Ollama on your computer, or a provider's API key
-in `.env`. Hosted providers receive your question and parts of the database, and may charge for it.
+write your own, and watch each step of the A3 agent as it happens. You can stop a run at any time. It ends
+with an answer, "not sure" when the verifier rejects the answer, or "no answer" when the agent runs out of
+steps. For the benchmark's own questions, the page also compares the answer with the reference answer. It
+needs the benchmark data and a model: Ollama on your computer, or a provider's API key in `.env`. Hosted
+providers receive your question and parts of the database, and may charge for it. The page uses Bedrock or
+Nebius if its key is there, and Ollama if not; set `SQLPILOT_PROVIDER` in `.env` to use another one.
 
 The page can use your API key, so only your own computer can open it. Do not put it online; the replay is the
 one to share. The key itself is never sent to the page.

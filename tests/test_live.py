@@ -175,6 +175,8 @@ def test_ask_and_watch_in_a_browser(site, tmp_path, monkeypatch):
     script = """
         const seen = {};
         $("ask-live").click();
+        draft.provider = "bedrock"; compose(); seen.hosted = log.innerText;
+        draft.provider = "ollama"; compose(); seen.lists = document.querySelectorAll("form select").length;
         seen.first = log.innerText; seen.composing = getComputedStyle($("play")).display;
         [...document.querySelectorAll(".run")].at(-1).click();
         document.querySelector(".go").click();
@@ -192,6 +194,8 @@ def test_ask_and_watch_in_a_browser(site, tmp_path, monkeypatch):
         await report(seen);"""
     seen = in_browser(site, script, tmp_path / "profile", monkeypatch)
     assert "Ask a question about a database" in seen["first"] and seen["composing"] == "none"
+    assert seen["lists"] == 1 and "Free and private" in seen["first"]     # only the database is a list
+    assert not any(t in seen["hosted"] for t in ("provider", "are sent to", "cost money"))
     assert (seen["button"], seen["after"]) == ("Stop", "Replay")
     assert "it matches the reference" in seen["end"] and seen["items"] == 3      # query, answer, verdict
     assert "Stopped" in seen["stopped"]
