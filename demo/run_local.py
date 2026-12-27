@@ -77,7 +77,7 @@ def main() -> None:
         if MODEL not in [m["name"] for m in (ask_ollama("/api/tags") or {}).get("models", [])]:
             sys.exit(f"The model is missing. Download it once (2.5 GB) with: ollama pull {MODEL}")
         print("Starting the demo. Press Ctrl+C here to stop.")
-        subprocess.run([sys.executable, "-m", "streamlit", "run", str(ROOT / "demo" / "app.py")],
+        subprocess.run([sys.executable, str(ROOT / "demo" / "live.py")],
                        env={**os.environ, "SQLPILOT_PROVIDER": "ollama"})
     except KeyboardInterrupt:
         pass

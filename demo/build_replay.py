@@ -79,15 +79,15 @@ def hide_contacts(value):
     return value
 
 
-def shown_event(ev: dict, start: float) -> dict:
+def shown_event(ev: dict, start: float, clean=hide_contacts) -> dict:
     """The parts of a trace event that the page uses. `at` is seconds since the run started."""
     out = {"event": ev["event"], "step": ev["step"], "at": round(max(ev["ts"] - start, 0), 2)}
     if ev["event"] == "tool":
-        return out | {k: ev[k] for k in ("name", "arguments", "ok")} | {"output": hide_contacts(ev["output"])}
+        return out | {k: ev[k] for k in ("name", "arguments", "ok")} | {"output": clean(ev["output"])}
     if ev["event"] == "verdict":
         return out | {k: ev[k] for k in ("verdict", "reason")}
     # the text a model writes before a tool call, or its whole reply if it called no tool
-    return out | {"content": hide_contacts(ev["content"].strip()), "called_tool": bool(ev["tool_calls"]),
+    return out | {"content": clean(ev["content"].strip()), "called_tool": bool(ev["tool_calls"]),
                   "tokens": ev["prompt_tokens"] + ev["completion_tokens"]}
 
 

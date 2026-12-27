@@ -114,11 +114,13 @@ question + database
 | `eval/run_bird.py` | Resumable benchmark runner |
 | `eval/score.py` | Ablation table with bootstrap 95% confidence intervals |
 | `viewer/app.py` | Streamlit trace viewer |
-| `demo/app.py` | Live demo: ask a question and watch the agent work |
+| `demo/live.py` | Live demo: ask a question and watch the agent work, in the same page as the replay |
+| `demo/app.py` | The older live demo, made with Streamlit |
+| `demo/agent.py` | What both live demos share: model choice, limits, example questions |
 | `demo/run_local.py` | Starts Ollama and the demo together |
 | `demo/replay.py`, `demo/replay.html` | Replay demo: watch saved runs, no model or data needed |
 | `demo/build_replay.py` | Picks the saved runs and writes `demo/replay_runs.json` |
-| `demo/render.py` | How a run looks in the live demo |
+| `demo/render.py` | How a run looks in the older live demo |
 
 ## Setup
 
@@ -126,7 +128,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 73 tests, no model or API key needed
+pytest                          # 84 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
@@ -164,14 +166,17 @@ to 200 rows. `demo/replay_runs.json` is shared under the same licence.
 ### Live: ask your own question
 
 ```bash
-streamlit run demo/app.py
+python demo/live.py
 ```
 
-Pick a database, choose one of the benchmark's dev questions or write your own, and watch each step of the
-A3 agent. It ends with an answer, "not sure" when the verifier rejects the answer, or "no answer" when the
+This opens the same page with a "Live" tab. Pick a database, choose one of the benchmark's dev questions or
+write your own, and watch each step of the A3 agent as it happens. You can stop a run at any time. It ends with an answer, "not sure" when the verifier rejects the answer, or "no answer" when the
 agent runs out of steps. For the benchmark's own questions, the page also compares the answer with the
 reference answer. It needs the benchmark data and a model: Ollama on your computer, or a provider's API key
 in `.env`. Hosted providers receive your question and parts of the database, and may charge for it.
+
+The page can use your API key, so only your own computer can open it. Do not put it online; the replay is the
+one to share. The key itself is never sent to the page.
 
 For Amazon Bedrock, put a Bedrock API key in `.env` as `AWS_BEARER_TOKEN_BEDROCK`. The demo then starts with
 Qwen3 Next 80B in the Mumbai region. That model is not one of the benchmarked ones, so the results above do not
