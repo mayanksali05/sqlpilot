@@ -13,22 +13,16 @@
 -->
 <style>
 :root {
-  color-scheme: light dark;
-  --bg: #f7f9fb; --rail: #edf1f5; --panel: #ffffff; --well: #f0f4f8; --line: #d5dee7;
-  --text: #17202b; --mute: #526173; --hover: #e2e9f0;
-  --tool: #0a5fb4; --verify: #8f5600; --good: #13743c; --bad: #b42318; --think: #64748b;
-  --string: #0f766e; --number: #7c3aed; --on-tool: #ffffff;
+  color-scheme: light dark;      /* follows the computer until the button sets one of the two */
+  --bg: light-dark(#f7f9fb, #10161e); --rail: light-dark(#edf1f5, #0b1017); --panel: light-dark(#ffffff, #18212c);
+  --well: light-dark(#f0f4f8, #141c26); --line: light-dark(#d5dee7, #2a3645); --text: light-dark(#17202b, #e2e8f0);
+  --mute: light-dark(#526173, #98a6b8); --hover: light-dark(#e2e9f0, #1a2430); --tool: light-dark(#0a5fb4, #6fb7ff);
+  --verify: light-dark(#8f5600, #f0b04a); --good: light-dark(#13743c, #5fd08a); --bad: light-dark(#b42318, #ff8078);
+  --think: light-dark(#64748b, #8795a8); --string: light-dark(#0f766e, #7fd6c2); --number: light-dark(#7c3aed, #c4a7ff);
+  --on-tool: light-dark(#ffffff, #0b1017);
   --look: color-mix(in srgb, var(--tool) 50%, var(--line));
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #10161e; --rail: #0b1017; --panel: #18212c; --well: #141c26; --line: #2a3645;
-    --text: #e2e8f0; --mute: #98a6b8; --hover: #1a2430;
-    --tool: #6fb7ff; --verify: #f0b04a; --good: #5fd08a; --bad: #ff8078; --think: #8795a8;
-    --string: #7fd6c2; --number: #c4a7ff; --on-tool: #0b1017;
-  }
 }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 html, body { height: 100%; margin: 0; }
@@ -44,7 +38,10 @@ p + p { margin-top: .6em; }
 
 /* ---- runs ---- */
 #rail { background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
-.brand { padding: 18px 16px 12px; }
+.brand { padding: 18px 16px 12px; position: relative; }
+#theme { position: absolute; top: 14px; right: 12px; width: 32px; height: 32px; padding: 0; border-radius: 7px; color: var(--mute); }
+#theme:hover { background: var(--hover); color: var(--text); }
+#theme svg { display: block; margin: auto; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .brand b { font-size: 18px; letter-spacing: -.01em; }
 .brand p { color: var(--mute); font-size: 13px; }
 #models { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 16px 8px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
@@ -202,11 +199,12 @@ dd { margin: 0 0 9px; overflow-wrap: anywhere; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
+<script>try { document.documentElement.style.colorScheme = localStorage.getItem("theme") || ""; } catch { /* storage is off */ }</script>
 </head>
 <body>
 <div id="app">
   <aside id="rail" aria-label="Saved runs">
-    <div class="brand"><b>SQLPilot</b><p>An agent that answers questions with SQL, and a verifier that can say no.</p></div>
+    <div class="brand"><button id="theme"></button><b>SQLPilot</b><p>An agent that answers questions with SQL, and a verifier that can say no.</p></div>
     <div id="models" role="group" aria-label="Model that made the runs"></div>
     <nav id="runs"></nav>
     <details id="about"><summary>About these runs</summary><div></div></details>
@@ -520,15 +518,18 @@ function seek(n) {
 }
 
 // ---- everything around the transcript ------------------------------------------
+function icon(d, size) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+  svg.setAttribute("viewBox", `0 0 ${size} ${size}`); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", d); svg.append(path);
+  return svg;
+}
 const ICON = { Play: "M1 0 11 5.5 1 11z", Pause: "M1 0h3v11H1zM7 0h3v11H7z", Replay: "M1 0 11 5.5 1 11z", Stop: "M1 1h9v9H1z" };
 function status() {
   const f = { step: 0, tokens: 0, at: 0, ...frames[at - 1] }, max = model.limits, busy = running();
   if (busy) f.at = (performance.now() - run.t0) / 1000;
   const label = busy ? "Stop" : playing ? "Pause" : at >= frames.length ? "Replay" : "Play";
   if ($("play").dataset.now !== label) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
-    svg.setAttribute("viewBox", "0 0 11 11"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", ICON[label]); svg.append(path);
-    $("play").replaceChildren(svg, label); $("play").dataset.now = label;
+    $("play").replaceChildren(icon(ICON[label], 11), label); $("play").dataset.now = label;
   }
   $("skip").disabled = busy || at >= frames.length;
   $("speed").disabled = busy;
@@ -712,6 +713,23 @@ DATA.models.forEach(m => {
   const b = h("button", { onclick: () => m === model || pickModel(m), title: m.name }, m.name.split("-").slice(0, 2).join("-"));
   b.model = m; $("models").append(b);
 });
+// light or dark: what the computer uses, until the button is pressed; the choice is kept for the next visit
+const SUN = "M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M10 1.5v1.7M10 16.8v1.7M1.5 10h1.7M16.8 10h1.7M4 4l1.2 1.2M14.8 14.8L16 16M4 16l1.2-1.2M14.8 5.2L16 4";
+const MOON = "M17 11.8A7.3 7.3 0 0 1 8.2 3a7.3 7.3 0 1 0 8.8 8.8z";
+const darkSystem = matchMedia("(prefers-color-scheme: dark)"), root = document.documentElement;
+const isDark = () => root.style.colorScheme ? root.style.colorScheme === "dark" : darkSystem.matches;
+function themeButton() {
+  const label = isDark() ? "Switch to light mode" : "Switch to dark mode";
+  $("theme").replaceChildren(icon(isDark() ? SUN : MOON, 20));
+  $("theme").title = label; $("theme").setAttribute("aria-label", label);
+}
+$("theme").onclick = () => {
+  root.style.colorScheme = isDark() ? "light" : "dark";
+  try { localStorage.setItem("theme", root.style.colorScheme); } catch { /* it still changes for this visit */ }
+  themeButton();
+};
+darkSystem.onchange = themeButton;
+themeButton();
 $("play").onclick = () => running() ? run.stop.abort() : playing ? pause() : play();
 $("skip").onclick = () => { playing = 0; seek(frames.length); };
 $("speed").onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; $("speed").textContent = `${speed}×`; };

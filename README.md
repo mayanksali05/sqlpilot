@@ -128,7 +128,7 @@ question + database
 python -m venv .venv
 .venv\Scripts\activate          # Windows; use `source .venv/bin/activate` on Linux
 pip install -r requirements.txt
-pytest                          # 84 tests, no model or API key needed
+pytest                          # 85 tests, no model or API key needed
 ```
 
 Get the data: see `data/README.md`.
@@ -144,7 +144,7 @@ streamlit run demo/replay.py
 Pick a saved question and watch what the A3 agent really did, step by step: what it thought, the tables it
 read, the queries it ran, the answer it wrote and what the verifier said, with its step, token and time budget
 next to it. It ends with the agent's answer beside the reference answer. You can pause, change the speed or jump
-to any step. These are recorded runs from the test split, not live answers. There are 15 from the Qwen3-30B API run and 15 from the Qwen3-4B run, drawn
+to any step. The sun or moon button at the top switches between light and dark. These are recorded runs from the test split, not live answers. There are 15 from the Qwen3-30B API run and 15 from the Qwen3-4B run, drawn
 at random with a fixed seed so that right, wrong, "not sure" and "no answer" keep the same shares as in the
 full run (`pick()` in `demo/build_replay.py`; a test checks it against `results/`). q518 and q701 are left out
 of the 4B draw because their reference query timed out on Kaggle.
