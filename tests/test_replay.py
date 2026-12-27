@@ -14,9 +14,10 @@ pytest.importorskip("streamlit.testing.v1")
 from streamlit.testing.v1 import AppTest
 
 from demo import build_replay
-from demo.build_replay import (CONTACT, MODELS, OUT, PER_MODEL, ROOT, build_run, graded, hide_contacts,
-                               outcome, pick, shares)
+from demo.build_replay import (CONTACT, MODELS, OUT, PER_MODEL, ROOT, build_run, full_test, graded,
+                               hide_contacts, outcome, pick, shares)
 from eval.run_bird import evaluate, load_items
+from eval.score import summarize
 from harness.loop import AgentConfig
 from harness.models import FakeModel, ModelReply, tool_reply
 from harness.tracing import read_trace
@@ -58,10 +59,20 @@ def browser():
     return None
 
 
+def in_browser(html, script, tmp_path):
+    """Open the page, run `script` on it, and return what the script left in `seen`."""
+    script += """; document.body.textContent = "SEEN" + JSON.stringify(seen) + "SEEN";"""
+    file = tmp_path / "page.html"
+    file.write_text(html.replace("</body>", f"<script>{script}</script></body>"), encoding="utf-8")
+    dom = subprocess.run([browser(), "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'profile'}",
+                          "--dump-dom", file.as_uri()], capture_output=True, timeout=60).stdout.decode("utf-8")
+    return json.loads(html_text.unescape(dom.split("SEEN")[1]))
+
+
 @pytest.mark.skipif(not browser(), reason="needs Chrome or Edge")
 def test_every_saved_run_draws_in_a_browser(html, tmp_path):
     """Open every run, skip to its result, and compare what is on the page with the saved run."""
-    check = """<script>
+    seen = in_browser(html, """
       const seen = [];
       for (const m of document.querySelectorAll("#models button")) {
         m.click();
@@ -69,14 +80,7 @@ def test_every_saved_run_draws_in_a_browser(html, tmp_path):
           b.click(); $("skip").click();
           seen.push([b.run.question_id, document.querySelectorAll("#log .item").length, $("end").innerText]);
         }
-      }
-      document.body.textContent = "SEEN" + JSON.stringify(seen) + "SEEN";
-    </script>"""
-    file = tmp_path / "page.html"
-    file.write_text(html.replace("</body>", check + "</body>"), encoding="utf-8")
-    dom = subprocess.run([browser(), "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'profile'}",
-                          "--dump-dom", file.as_uri()], capture_output=True, timeout=60).stdout.decode("utf-8")
-    seen = json.loads(html_text.unescape(dom.split("SEEN")[1]))
+      }""", tmp_path)
 
     order = {o: i for i, o in enumerate(build_replay.OUTCOMES)}
     runs = [r for m in SAVED["models"] for r in sorted(m["runs"], key=lambda r: order[r["outcome"]])]
@@ -86,6 +90,54 @@ def test_every_saved_run_draws_in_a_browser(html, tmp_path):
     for run, (_, steps, end) in zip(runs, seen):
         assert steps == sum(e["event"] != "model" or bool(e["content"]) for e in run["events"])
         assert title[run["outcome"]] in end and "The benchmark's reference" in end
+
+
+@pytest.mark.skipif(not browser(), reason="needs Chrome or Edge")
+def test_opening_page_and_recording_view(html, tmp_path):
+    seen = in_browser(html, """
+      const shown = id => getComputedStyle($(id)).display !== "none", seen = {};
+      seen.home = $("home").innerText; seen.first = [shown("home"), shown("app")];
+      document.querySelector(".do .btn").click();
+      seen.run = [run.question_id, shown("home"), shown("rail"), playing > 0];
+      $("skip").click(); seen.end = $("end").innerText;
+      seen.stage = document.querySelector("#stages [aria-current]").textContent;
+      $("present").click(); seen.present = [shown("rail"), shown("leave"), shown("mini")];
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      seen.back = [shown("rail"), shown("leave")];
+      $("about-project").click(); seen.again = shown("home")""", tmp_path)
+    assert seen["first"] == [True, False] and seen["again"]
+    for text in ("398 test questions", "171→113", "208→187", "77 of the 171", "40 of the 208", "130 to 102 wrong"):
+        assert text in seen["home"].replace("\n", "")
+    assert seen["run"] == [169, False, True, True]
+    assert "The answer it held back" in seen["end"] and "25.3" in seen["end"] and seen["stage"] == "Result"
+    assert seen["present"] == [False, True, True] and seen["back"] == [True, False]
+
+
+def test_opening_page_numbers_come_from_the_results():
+    for m in SAVED["models"]:
+        assert m["test"] == full_test(m["results"])
+        for config, counts in m["test"]["configs"].items():
+            s = summarize(read_trace(ROOT / m["results"].replace("/A3_", f"/{config}_")))
+            assert counts["right"] == round(s["EX"] * s["n"]) and sum(counts.values()) == s["n"] == 398
+            assert counts["wrong"] == round(s["false_success"] * s["n"])
+
+
+def test_featured_runs_are_what_their_cards_say(html):
+    """A card may only claim a catch if the answer the verifier rejected first was really wrong."""
+    cards = dict(re.findall(r'^  \[(\d+), "([^"]+)", "', html, re.MULTILINE))
+    small = next(m for m in SAVED["models"] if "-4B" in m["name"])
+    runs = {str(r["question_id"]): r for r in small["runs"]}
+    first = {str(f["question_id"]): f for f in read_trace(
+        ROOT / small["results"].replace(".jsonl", "_first_answers.jsonl"))}
+    facts = {title: (runs[q]["outcome"], first[q]["first_correct"], first[q]["first_verdict"])
+             for q, title in cards.items()}
+    assert facts == {
+        "It stops a wrong answer": ("not sure", False, "revise"),
+        "It gets one right": ("right", True, "pass"),
+        "It misses a wrong one": ("wrong", False, "revise"),
+        "It rejects a right one": ("not sure", True, "revise")}
+    assert (runs["169"]["held"][1], round(runs["169"]["gold_table"][1][0][0], 1)) == ([[0.0]], 25.3)
+    assert runs["92"]["gold_table"][1] == [[69]] and runs["92"]["held"][1] == [[2009]]
 
 
 def test_page_never_treats_data_as_html(html):
@@ -157,7 +209,7 @@ def test_build_run_keeps_typed_answers_and_checks_the_grade(db_root, data_file, 
     assert [e["event"] for e in run["events"]] == ["model", "tool", "model", "verdict"]
     assert [(e["called_tool"], GOOD in e["content"]) for e in run["events"] if e["event"] == "model"] == [
         (True, False), (False, True)]
-    assert run["table"] == [["COUNT(*)"], [[2]]]
+    assert run["table"] == [["COUNT(*)"], [[2]]] and run["held"] is None
     assert (run["outcome"], run["match"]) == ("right", True)
 
     with pytest.raises(ValueError, match="graded True here"):

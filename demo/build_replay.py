@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 
 from demo.render import SHOWN_ROWS  # noqa: E402
 from eval.run_bird import SPLIT_SEED, db_path, is_correct, load_items  # noqa: E402
+from eval.verifier_effect import effect  # noqa: E402
 from harness.tools import SQLSandbox  # noqa: E402
 from harness.tracing import read_trace  # noqa: E402
 
@@ -32,6 +33,7 @@ OUT = ROOT / "demo" / "replay_runs.json"
 PER_MODEL = 15
 SEED = SPLIT_SEED       # the seed the project already uses for its dev/test split
 OUTCOMES = ["right", "wrong", "not sure", "no answer"]
+CONFIGS = ["A0", "A1", "A2", "A3"]
 CONTACT = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\(\d{3}\) ?\d{3}-\d{4}")      # e-mail, US phone
 MODELS = {
     "30b": {"name": "Qwen3-30B-A3B-Instruct-2507", "ran_on": "a hosted API (Nebius Token Factory)",
@@ -50,6 +52,21 @@ def outcome(row: dict) -> str:
 def graded(rows: list[dict]) -> list[dict]:
     """Without the rows whose reference query failed: there is nothing to compare those with."""
     return [r for r in rows if not r["gold_failed"]]
+
+
+def full_test(a3_results: str) -> dict:
+    """The numbers on the opening page: every config's outcomes, and the verifier's own effect.
+
+    Counted from results/ exactly as eval/score.py does, so a row that could not be graded is wrong.
+    """
+    files = {c: ROOT / a3_results.replace("/A3_", f"/{c}_") for c in CONFIGS}
+    rows = {c: read_trace(f) for c, f in files.items()}
+    e = effect(rows["A3"], read_trace(files["A3"].with_name(files["A3"].stem + "_first_answers.jsonl")))
+    before_after = {name: [round(e[key][side] * e["n"]) for side in ("off", "on")]
+                    for name, key in (("right", "EX"), ("wrong", "false_success"))}
+    return {"questions": e["n"],
+            "configs": {c: {o: Counter(map(outcome, rows[c]))[o] for o in OUTCOMES} for c in CONFIGS},
+            "verifier": before_after | {"rejected": {"right": e["right_flagged"], "wrong": e["wrong_flagged"]}}}
 
 
 def shares(counts: dict[str, int], n: int) -> dict[str, int]:
@@ -113,6 +130,7 @@ def build_run(row: dict, events: list[dict], item: dict, db_root: str | Path) ->
         "result": {"sql": sql} | {k: row[k] for k in (
             "status", "steps", "prompt_tokens", "completion_tokens", "seconds", "detail")},
         "table": rows_of(sql) if answered else None,
+        "held": rows_of(sql) if sql and not answered else None,      # what it would have answered
         "gold": item["SQL"], "gold_table": rows_of(item["SQL"]),
         "match": ok if sql else None,
     }
@@ -137,6 +155,7 @@ def main() -> None:
         counts = Counter(map(outcome, graded(rows)))
         models.append(m | {
             "full_run": {o: counts[o] for o in OUTCOMES},
+            "test": full_test(m["results"]),
             "not_graded": sorted(r["question_id"] for r in rows if r["gold_failed"]),
             "limits": {k: rows[0]["settings"]["agent"][k]
                        for k in ("max_steps", "max_tokens", "max_seconds")},

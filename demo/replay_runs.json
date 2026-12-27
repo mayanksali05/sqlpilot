@@ -14,6 +14,49 @@
     "not sure": 44,
     "no answer": 32
    },
+   "test": {
+    "questions": 398,
+    "configs": {
+     "A0": {
+      "right": 229,
+      "wrong": 169,
+      "not sure": 0,
+      "no answer": 0
+     },
+     "A1": {
+      "right": 200,
+      "wrong": 102,
+      "not sure": 0,
+      "no answer": 96
+     },
+     "A2": {
+      "right": 200,
+      "wrong": 111,
+      "not sure": 0,
+      "no answer": 87
+     },
+     "A3": {
+      "right": 220,
+      "wrong": 102,
+      "not sure": 44,
+      "no answer": 32
+     }
+    },
+    "verifier": {
+     "right": [
+      236,
+      220
+     ],
+     "wrong": [
+      130,
+      102
+     ],
+     "rejected": {
+      "right": 28,
+      "wrong": 35
+     }
+    }
+   },
    "not_graded": [],
    "limits": {
     "max_steps": 10,
@@ -210,6 +253,16 @@
       "detail": "step limit (10)"
      },
      "table": null,
+     "held": [
+      [
+       "type"
+      ],
+      [
+       [
+        "DISPONENT"
+       ]
+      ]
+     ],
      "gold": "SELECT T3.type FROM district AS T1 INNER JOIN account AS T2 ON T1.district_id = T2.district_id INNER JOIN disp AS T3 ON T2.account_id = T3.account_id WHERE T3.type != 'OWNER' AND T1.A11 BETWEEN 8000 AND 9000",
      "gold_table": [
       [
@@ -1019,6 +1072,16 @@
       "detail": "verifier asked for a fix (The JOIN condition uses OR instead of AND, which incorrectly matches the same atom_id twice; it should be ON a.atom_id = c.atom_id OR a.atom_id = c.atom_id2, but the logic is flawed as it doesn't properly distinguish between the two atoms in the bond.), then the step limit (10) ran out"
      },
      "table": null,
+     "held": [
+      [
+       "element"
+      ],
+      [
+       [
+        "c"
+       ]
+      ]
+     ],
      "gold": "SELECT DISTINCT T1.element FROM atom AS T1 INNER JOIN connected AS T2 ON T1.atom_id = T2.atom_id WHERE T2.bond_id = 'TR004_8_9'",
      "gold_table": [
       [
@@ -1579,6 +1642,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT DISTINCT T1.element, T2.label FROM atom AS T1 INNER JOIN molecule AS T2 ON T1.molecule_id = T2.molecule_id WHERE T2.molecule_id = 'TR060'",
      "gold_table": [
       [
@@ -1806,6 +1870,30 @@
       "detail": "verifier asked for a fix (The query returns both (element1, element2) and (element2, element1) pairs for each bond, but the question asks for the elements of all triple bonds without duplication; it should use DISTINCT or ensure each unique pair is listed only once.), then the step limit (10) ran out"
      },
      "table": null,
+     "held": [
+      [
+       "element1",
+       "element2"
+      ],
+      [
+       [
+        "n",
+        "c"
+       ],
+       [
+        "c",
+        "n"
+       ],
+       [
+        "y",
+        "p"
+       ],
+       [
+        "p",
+        "y"
+       ]
+      ]
+     ],
      "gold": "SELECT DISTINCT T3.element FROM bond AS T1 INNER JOIN connected AS T2 ON T1.bond_id = T2.bond_id INNER JOIN atom AS T3 ON T2.atom_id = T3.atom_id WHERE T1.bond_type = '#'",
      "gold_table": [
       [
@@ -1986,6 +2074,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT T1.name, T1.artist, T1.isPromo FROM cards AS T1 INNER JOIN rulings AS T2 ON T1.uuid = T2.uuid WHERE T1.isPromo = 1 AND T1.artist = (SELECT artist FROM cards WHERE isPromo = 1 GROUP BY artist HAVING COUNT(DISTINCT uuid) = (SELECT MAX(count_uuid) FROM ( SELECT COUNT(DISTINCT uuid) AS count_uuid FROM cards WHERE isPromo = 1 GROUP BY artist ))) LIMIT 1",
      "gold_table": [
       [
@@ -2174,6 +2263,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT COUNT(T1.id) FROM cards AS T1 INNER JOIN set_translations AS T2 ON T2.setCode = T1.setCode WHERE T2.translation = 'Hauptset Zehnte Edition' AND T1.artist = 'Adam Rex'",
      "gold_table": [
       [
@@ -2307,6 +2397,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT COUNT(T1.Id) FROM users AS T1 INNER JOIN posts AS T2 ON T1.Id = T2.OwnerUserId WHERE T1.DisplayName = 'Tiago Pasqualini'",
      "gold_table": [
       [
@@ -2457,6 +2548,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT CAST(SUM(IIF(STRFTIME('%Y', Date) = '2010', 1, 0)) AS REAL) * 100 / COUNT(Id) - CAST(SUM(IIF(STRFTIME('%Y', Date) = '2011', 1, 0)) AS REAL) * 100 / COUNT(Id) FROM badges WHERE Name = 'Student'",
      "gold_table": [
       [
@@ -2575,6 +2667,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT T2.Reputation, T2.UpVotes FROM comments AS T1 INNER JOIN users AS T2 ON T1.UserId = T2.Id WHERE T1.Text = 'fine, you win :)'",
      "gold_table": [
       [
@@ -2797,6 +2890,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT STRFTIME('%Y', T2.Date) - STRFTIME('%Y', T1.Birthday), T1.Diagnosis FROM Patient AS T1 INNER JOIN Laboratory AS T2 ON T1.ID = T2.ID ORDER BY T2.HGB DESC LIMIT 1",
      "gold_table": [
       [
@@ -2966,6 +3060,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT COUNT(DISTINCT T1.ID) FROM Patient AS T1 INNER JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE STRFTIME('%Y', T1.Birthday) BETWEEN '1936' AND '1956' AND T1.SEX = 'M' AND T2.CPK >= 250",
      "gold_table": [
       [
@@ -3120,6 +3215,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT SUM(CASE WHEN T2.PLT <= 100 THEN 1 ELSE 0 END) - SUM(CASE WHEN T2.PLT >= 400 THEN 1 ELSE 0 END) FROM Patient AS T1 INNER JOIN Laboratory AS T2 ON T1.ID = T2.ID",
      "gold_table": [
       [
@@ -3287,6 +3383,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT COUNT(DISTINCT T1.ID) FROM Patient AS T1 INNER JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE T2.CRE >= 1.5 AND STRFTIME('%Y', Date('now')) - STRFTIME('%Y', T1.Birthday) < 70",
      "gold_table": [
       [
@@ -3399,6 +3496,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT T1.first_name, T1.last_name, SUM(T2.cost) FROM member AS T1 INNER JOIN expense AS T2 ON T1.member_id = T2.link_to_member WHERE T1.member_id = 'rec4BLdZHS2Blfp4v'",
      "gold_table": [
       [
@@ -3519,6 +3617,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT DISTINCT T3.Currency FROM transactions_1k AS T1 INNER JOIN gasstations AS T2 ON T1.GasStationID = T2.GasStationID INNER JOIN customers AS T3 ON T1.CustomerID = T3.CustomerID WHERE T1.Date = '2012-08-24' AND T1.Time = '16:25:00'",
      "gold_table": [
       [
@@ -3543,6 +3642,49 @@
     "wrong": 113,
     "not sure": 77,
     "no answer": 19
+   },
+   "test": {
+    "questions": 398,
+    "configs": {
+     "A0": {
+      "right": 184,
+      "wrong": 214,
+      "not sure": 0,
+      "no answer": 0
+     },
+     "A1": {
+      "right": 195,
+      "wrong": 161,
+      "not sure": 0,
+      "no answer": 42
+     },
+     "A2": {
+      "right": 196,
+      "wrong": 152,
+      "not sure": 0,
+      "no answer": 50
+     },
+     "A3": {
+      "right": 187,
+      "wrong": 113,
+      "not sure": 79,
+      "no answer": 19
+     }
+    },
+    "verifier": {
+     "right": [
+      208,
+      187
+     ],
+     "wrong": [
+      171,
+      113
+     ],
+     "rejected": {
+      "right": 40,
+      "wrong": 77
+     }
+    }
    },
    "not_graded": [
     518,
@@ -3764,6 +3906,16 @@
       "detail": "still failing after 2 revisions: The query counts the number of districts, but the question asks for the number of districts where female average salary is within the range, implying the result should be a count of districts, not a count of rows from the join. However, the column 'A11' is in the district table, and the condition on gender should be on the client table. The query correctly joins and filters, but it should ensure that the average salary (A11) is filtered on the district level and that the gender is correctly mapped. The current query uses 'c.gender = 'F'' which is correct, but the average salary is in 'd.A11', which is correct. However, the query does not group by anything and counts all matching rows, which is correct for count of districts. But the issue is that the column 'A11' might not be the average salary per district, and the query assumes it is. Without knowing the exact schema, this is a risk. However, given the hint, it's acceptable. But the query does not return the count of districts with female average salary in range. It returns a count of rows, which is correct. But the question is asking for the number of districts, so the query is correct in structure. However, the result shows 2009, which is a number, and the query is correct. But the query does not specify that it is counting districts with female average salary in range. The query is correct. But the issue is that the average salary is in the district table, and gender is in the client table, so the join is correct. The query is correct. But the result is 2009, which is a number, and the question asks for the number of districts. So the query is correct. But the query does not group by anything, and it is not aggregating correctly. It is counting the number of rows, which is the number of client records, not districts. This is a critical error. The query should count distinct districts, not the number of client records. Therefore, it must use GROUP BY district and COUNT(DISTINCT d.district_id)."
      },
      "table": null,
+     "held": [
+      [
+       "district_count"
+      ],
+      [
+       [
+        2009
+       ]
+      ]
+     ],
      "gold": "SELECT COUNT(DISTINCT T2.district_id)  FROM client AS T1 INNER JOIN district AS T2 ON T1.district_id = T2.district_id WHERE T1.gender = 'F' AND T2.A11 BETWEEN 6000 AND 10000",
      "gold_table": [
       [
@@ -3973,6 +4125,16 @@
       "detail": "verifier asked for a fix (The SQL joins the loan table to the client table incorrectly by using a subquery on the account table that references district_id, but there is no guarantee that the account_id in the loan table corresponds to the account in the district_id group. The join logic is flawed and may not correctly link loans to male clients.), then the step limit (10) ran out"
      },
      "table": null,
+     "held": [
+      [
+       "growth_rate"
+      ],
+      [
+       [
+        0.0
+       ]
+      ]
+     ],
      "gold": "SELECT CAST((SUM(CASE WHEN STRFTIME('%Y', T1.date) = '1997' THEN T1.amount ELSE 0 END) - SUM(CASE WHEN STRFTIME('%Y', T1.date) = '1996' THEN T1.amount ELSE 0 END)) AS REAL) * 100 / SUM(CASE WHEN STRFTIME('%Y', T1.date) = '1996' THEN T1.amount ELSE 0 END) FROM loan AS T1 INNER JOIN account AS T2 ON T1.account_id = T2.account_id INNER JOIN disp AS T3 ON T3.account_id = T2.account_id INNER JOIN client AS T4 ON T4.client_id = T3.client_id WHERE T4.gender = 'M' AND T3.type = 'OWNER'",
      "gold_table": [
       [
@@ -4148,6 +4310,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT AVG(oxygen_count) FROM (SELECT T1.molecule_id, COUNT(T1.element) AS oxygen_count FROM atom AS T1 INNER JOIN bond AS T2 ON T1.molecule_id = T2.molecule_id  WHERE T2.bond_type = '-' AND T1.element = 'o'  GROUP BY T1.molecule_id) AS oxygen_counts",
      "gold_table": [
       [
@@ -4906,6 +5069,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT DISTINCT T1.element FROM atom AS T1 INNER JOIN molecule AS T2 ON T1.molecule_id = T2.molecule_id WHERE T2.label = '+' AND SUBSTR(T1.atom_id, -1) = '4' AND LENGTH(T1.atom_id) = 7",
      "gold_table": [
       [
@@ -5116,6 +5280,818 @@
       "detail": "still failing after 2 revisions: The SQL uses isStorySpotlight instead of isStorylight as specified in the hint, and the condition isTextless is used incorrectly (should be isTextless = 0). These mismatches invalidate the query's correctness."
      },
      "table": null,
+     "held": [
+      [
+       "id",
+       "percentage"
+      ],
+      [
+       [
+        1,
+        0.0
+       ],
+       [
+        2,
+        0.0
+       ],
+       [
+        3,
+        0.0
+       ],
+       [
+        4,
+        0.0
+       ],
+       [
+        5,
+        0.0
+       ],
+       [
+        6,
+        0.0
+       ],
+       [
+        7,
+        0.0
+       ],
+       [
+        8,
+        0.0
+       ],
+       [
+        9,
+        0.0
+       ],
+       [
+        10,
+        0.0
+       ],
+       [
+        11,
+        0.0
+       ],
+       [
+        12,
+        0.0
+       ],
+       [
+        13,
+        0.0
+       ],
+       [
+        14,
+        0.0
+       ],
+       [
+        15,
+        0.0
+       ],
+       [
+        16,
+        0.0
+       ],
+       [
+        17,
+        0.0
+       ],
+       [
+        18,
+        0.0
+       ],
+       [
+        19,
+        0.0
+       ],
+       [
+        20,
+        0.0
+       ],
+       [
+        21,
+        0.0
+       ],
+       [
+        22,
+        0.0
+       ],
+       [
+        23,
+        0.0
+       ],
+       [
+        24,
+        0.0
+       ],
+       [
+        25,
+        0.0
+       ],
+       [
+        26,
+        0.0
+       ],
+       [
+        27,
+        0.0
+       ],
+       [
+        28,
+        0.0
+       ],
+       [
+        29,
+        0.0
+       ],
+       [
+        30,
+        0.0
+       ],
+       [
+        31,
+        0.0
+       ],
+       [
+        32,
+        0.0
+       ],
+       [
+        33,
+        0.0
+       ],
+       [
+        34,
+        0.0
+       ],
+       [
+        35,
+        0.0
+       ],
+       [
+        36,
+        0.0
+       ],
+       [
+        37,
+        0.0
+       ],
+       [
+        38,
+        0.0
+       ],
+       [
+        39,
+        0.0
+       ],
+       [
+        40,
+        0.0
+       ],
+       [
+        41,
+        0.0
+       ],
+       [
+        42,
+        0.0
+       ],
+       [
+        43,
+        0.0
+       ],
+       [
+        44,
+        0.0
+       ],
+       [
+        45,
+        0.0
+       ],
+       [
+        46,
+        0.0
+       ],
+       [
+        47,
+        0.0
+       ],
+       [
+        48,
+        0.0
+       ],
+       [
+        49,
+        0.0
+       ],
+       [
+        50,
+        0.0
+       ],
+       [
+        51,
+        0.0
+       ],
+       [
+        52,
+        0.0
+       ],
+       [
+        53,
+        0.0
+       ],
+       [
+        54,
+        0.0
+       ],
+       [
+        55,
+        0.0
+       ],
+       [
+        56,
+        0.0
+       ],
+       [
+        57,
+        0.0
+       ],
+       [
+        58,
+        0.0
+       ],
+       [
+        59,
+        0.0
+       ],
+       [
+        60,
+        0.0
+       ],
+       [
+        61,
+        0.0
+       ],
+       [
+        62,
+        0.0
+       ],
+       [
+        63,
+        0.0
+       ],
+       [
+        64,
+        0.0
+       ],
+       [
+        65,
+        0.0
+       ],
+       [
+        66,
+        0.0
+       ],
+       [
+        67,
+        0.0
+       ],
+       [
+        68,
+        0.0
+       ],
+       [
+        69,
+        0.0
+       ],
+       [
+        70,
+        0.0
+       ],
+       [
+        71,
+        0.0
+       ],
+       [
+        72,
+        0.0
+       ],
+       [
+        73,
+        0.0
+       ],
+       [
+        74,
+        0.0
+       ],
+       [
+        75,
+        0.0
+       ],
+       [
+        76,
+        0.0
+       ],
+       [
+        77,
+        0.0
+       ],
+       [
+        78,
+        0.0
+       ],
+       [
+        79,
+        0.0
+       ],
+       [
+        80,
+        0.0
+       ],
+       [
+        81,
+        0.0
+       ],
+       [
+        82,
+        0.0
+       ],
+       [
+        83,
+        0.0
+       ],
+       [
+        84,
+        0.0
+       ],
+       [
+        85,
+        0.0
+       ],
+       [
+        86,
+        0.0
+       ],
+       [
+        87,
+        0.0
+       ],
+       [
+        88,
+        0.0
+       ],
+       [
+        89,
+        0.0
+       ],
+       [
+        90,
+        0.0
+       ],
+       [
+        91,
+        0.0
+       ],
+       [
+        92,
+        0.0
+       ],
+       [
+        93,
+        0.0
+       ],
+       [
+        94,
+        0.0
+       ],
+       [
+        95,
+        0.0
+       ],
+       [
+        96,
+        0.0
+       ],
+       [
+        97,
+        0.0
+       ],
+       [
+        98,
+        0.0
+       ],
+       [
+        99,
+        0.0
+       ],
+       [
+        100,
+        0.0
+       ],
+       [
+        101,
+        0.0
+       ],
+       [
+        102,
+        0.0
+       ],
+       [
+        103,
+        0.0
+       ],
+       [
+        104,
+        0.0
+       ],
+       [
+        105,
+        0.0
+       ],
+       [
+        106,
+        0.0
+       ],
+       [
+        107,
+        0.0
+       ],
+       [
+        108,
+        0.0
+       ],
+       [
+        109,
+        0.0
+       ],
+       [
+        110,
+        0.0
+       ],
+       [
+        111,
+        0.0
+       ],
+       [
+        112,
+        0.0
+       ],
+       [
+        113,
+        0.0
+       ],
+       [
+        114,
+        0.0
+       ],
+       [
+        115,
+        0.0
+       ],
+       [
+        116,
+        0.0
+       ],
+       [
+        117,
+        0.0
+       ],
+       [
+        118,
+        0.0
+       ],
+       [
+        119,
+        0.0
+       ],
+       [
+        120,
+        0.0
+       ],
+       [
+        121,
+        0.0
+       ],
+       [
+        122,
+        0.0
+       ],
+       [
+        123,
+        0.0
+       ],
+       [
+        124,
+        0.0
+       ],
+       [
+        125,
+        0.0
+       ],
+       [
+        126,
+        0.0
+       ],
+       [
+        127,
+        0.0
+       ],
+       [
+        128,
+        0.0
+       ],
+       [
+        129,
+        0.0
+       ],
+       [
+        130,
+        0.0
+       ],
+       [
+        131,
+        0.0
+       ],
+       [
+        132,
+        0.0
+       ],
+       [
+        133,
+        0.0
+       ],
+       [
+        134,
+        0.0
+       ],
+       [
+        135,
+        0.0
+       ],
+       [
+        136,
+        0.0
+       ],
+       [
+        137,
+        0.0
+       ],
+       [
+        138,
+        0.0
+       ],
+       [
+        139,
+        0.0
+       ],
+       [
+        140,
+        0.0
+       ],
+       [
+        141,
+        0.0
+       ],
+       [
+        142,
+        0.0
+       ],
+       [
+        143,
+        0.0
+       ],
+       [
+        144,
+        0.0
+       ],
+       [
+        145,
+        0.0
+       ],
+       [
+        146,
+        0.0
+       ],
+       [
+        147,
+        0.0
+       ],
+       [
+        148,
+        0.0
+       ],
+       [
+        149,
+        0.0
+       ],
+       [
+        150,
+        0.0
+       ],
+       [
+        151,
+        0.0
+       ],
+       [
+        152,
+        0.0
+       ],
+       [
+        153,
+        0.0
+       ],
+       [
+        154,
+        0.0
+       ],
+       [
+        155,
+        0.0
+       ],
+       [
+        156,
+        0.0
+       ],
+       [
+        157,
+        0.0
+       ],
+       [
+        158,
+        0.0
+       ],
+       [
+        159,
+        0.0
+       ],
+       [
+        160,
+        0.0
+       ],
+       [
+        161,
+        0.0
+       ],
+       [
+        162,
+        0.0
+       ],
+       [
+        163,
+        0.0
+       ],
+       [
+        164,
+        0.0
+       ],
+       [
+        165,
+        0.0
+       ],
+       [
+        166,
+        0.0
+       ],
+       [
+        167,
+        0.0
+       ],
+       [
+        168,
+        0.0
+       ],
+       [
+        169,
+        0.0
+       ],
+       [
+        170,
+        0.0
+       ],
+       [
+        171,
+        0.0
+       ],
+       [
+        172,
+        0.0
+       ],
+       [
+        173,
+        0.0
+       ],
+       [
+        174,
+        0.0
+       ],
+       [
+        175,
+        0.0
+       ],
+       [
+        176,
+        0.0
+       ],
+       [
+        177,
+        0.0
+       ],
+       [
+        178,
+        0.0
+       ],
+       [
+        179,
+        0.0
+       ],
+       [
+        180,
+        0.0
+       ],
+       [
+        181,
+        0.0
+       ],
+       [
+        182,
+        0.0
+       ],
+       [
+        183,
+        0.0
+       ],
+       [
+        184,
+        0.0
+       ],
+       [
+        185,
+        0.0
+       ],
+       [
+        186,
+        0.0
+       ],
+       [
+        187,
+        0.0
+       ],
+       [
+        188,
+        0.0
+       ],
+       [
+        189,
+        0.0
+       ],
+       [
+        190,
+        0.0
+       ],
+       [
+        191,
+        0.0
+       ],
+       [
+        192,
+        0.0
+       ],
+       [
+        193,
+        0.0
+       ],
+       [
+        194,
+        0.0
+       ],
+       [
+        195,
+        0.0
+       ],
+       [
+        196,
+        0.0
+       ],
+       [
+        197,
+        0.0
+       ],
+       [
+        198,
+        0.0
+       ],
+       [
+        199,
+        0.0
+       ],
+       [
+        200,
+        0.0
+       ],
+       [
+        201,
+        0.0
+       ]
+      ]
+     ],
      "gold": "SELECT CAST(SUM(CASE WHEN isTextless = 0 AND  isStorySpotlight = 1 THEN 1 ELSE 0 END) AS REAL) * 100 / COUNT(id) FROM cards",
      "gold_table": [
       [
@@ -5240,6 +6216,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT COUNT(T1.id) FROM posts AS T1 INNER JOIN users AS T2 ON T1.OwnerUserId = T2.Id WHERE T2.DisplayName = 'csgillespie'",
      "gold_table": [
       [
@@ -5364,6 +6341,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT T2.PostId FROM users AS T1 INNER JOIN postHistory AS T2 ON T1.Id = T2.UserId INNER JOIN posts AS T3 ON T2.PostId = T3.Id WHERE T1.DisplayName = 'slashnick' ORDER BY T3.AnswerCount DESC LIMIT 1",
      "gold_table": [
       [
@@ -5490,6 +6468,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT T2.Reputation, T2.UpVotes FROM comments AS T1 INNER JOIN users AS T2 ON T1.UserId = T2.Id WHERE T1.Text = 'fine, you win :)'",
      "gold_table": [
       [
@@ -6216,6 +7195,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT superhero_name FROM superhero AS T1 WHERE EXISTS (SELECT 1 FROM hero_attribute AS T2 INNER JOIN attribute AS T3 ON T2.attribute_id = T3.id WHERE T3.attribute_name = 'Durability' AND T2.attribute_value < 50 AND T1.id = T2.hero_id)",
      "gold_table": [
       [
@@ -6942,6 +7922,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT id, finishing, curve FROM Player_Attributes WHERE player_api_id = ( SELECT player_api_id FROM Player ORDER BY weight DESC LIMIT 1 ) LIMIT 1",
      "gold_table": [
       [
@@ -7070,6 +8051,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT T2.event_name FROM budget AS T1 INNER JOIN event AS T2 ON T1.link_to_event = T2.event_id WHERE T2.status = 'Closed' ORDER BY T1.spent / T1.amount DESC LIMIT 1",
      "gold_table": [
       [
@@ -7228,6 +8210,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT COUNT(T2.member_id) FROM major AS T1 INNER JOIN member AS T2 ON T1.major_id = T2.link_to_major WHERE T1.major_name = 'Physics Teaching'",
      "gold_table": [
       [
@@ -7345,6 +8328,7 @@
       "detail": "InternalServerError: Error code: 500 - {'error': {'message': 'llama-server returned invalid tool call arguments for \"run_sql\": unexpected end of JSON input', 'type': 'api_error', 'param': None, 'code': None}}"
      },
      "table": null,
+     "held": null,
      "gold": "SELECT T3.cost FROM event AS T1 INNER JOIN budget AS T2 ON T1.event_id = T2.link_to_event INNER JOIN expense AS T3 ON T2.budget_id = T3.link_to_budget WHERE T1.event_name = 'September Speaker' AND T3.expense_description = 'Posters'",
      "gold_table": [
       [
@@ -7502,6 +8486,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT T2.expense_description FROM member AS T1 INNER JOIN expense AS T2 ON T1.member_id = T2.link_to_member WHERE T1.first_name = 'Sacha' AND T1.last_name = 'Harrison'",
      "gold_table": [
       [
@@ -7712,6 +8697,7 @@
        ]
       ]
      ],
+     "held": null,
      "gold": "SELECT T2.CustomerID, SUM(T2.Price / T2.Amount), T1.Currency FROM customers AS T1 INNER JOIN transactions_1k AS T2 ON T1.CustomerID = T2.CustomerID WHERE T2.CustomerID = ( SELECT CustomerID FROM yearmonth ORDER BY Consumption DESC LIMIT 1 ) GROUP BY T2.CustomerID, T1.Currency",
      "gold_table": [
       [

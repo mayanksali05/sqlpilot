@@ -73,6 +73,7 @@ def test_other_outcomes(site):
     assert lines(site, [answer(WRONG), PASS])[-1]["run"]["outcome"] == "wrong"
     unsure = lines(site, [answer(WRONG), REVISE] * 3)[-1]["run"]
     assert (unsure["outcome"], unsure["table"], unsure["match"]) == ("not sure", None, False)
+    assert unsure["held"] == [["COUNT(*)"], [[3]]]
     broken = lines(site, [])[-1]["run"]         # the scripted model has nothing to say
     assert (broken["outcome"], broken["result"]["status"]) == ("no answer", "error")
 
@@ -135,16 +136,45 @@ def test_values_json_cannot_carry():
         1, 2.5, "a", None, str(2**60), "inf", "b'x'"]
 
 
+def in_browser(site, script, profile, monkeypatch):
+    """Open the page with `script` added, and return what the script sends with report()."""
+    script = """<script>
+      const report = seen => fetch("seen", { method: "POST", body: JSON.stringify(seen) });
+      const until = async f => { while (!f()) await wait(20); };
+      (async () => { try { SCRIPT } catch (e) { await report({ error: String(e.stack) }); } })();
+    </script>""".replace("SCRIPT", script)
+    page = site.demo.page().replace("</body>", script + "</body>")
+    monkeypatch.setattr(site.demo, "page", lambda: page)
+    reports, do_post = queue.Queue(), live.Handler.do_POST
+
+    def do_post_or_report(self):
+        if self.path != "/seen":
+            return do_post(self)
+        reports.put(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        self.reply(200, "")
+    monkeypatch.setattr(live.Handler, "do_POST", do_post_or_report)
+    # the debugging port keeps a headless browser open until it is closed here
+    chrome = subprocess.Popen([browser(), "--headless", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0",
+                               f"--user-data-dir={profile}", f"http://127.0.0.1:{site.port}/"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        seen = reports.get(timeout=60)
+    finally:
+        chrome.kill()
+        chrome.wait()
+    assert "error" not in seen, seen
+    return seen
+
+
 @pytest.mark.skipif(not browser(), reason="needs Chrome or Edge")
 def test_ask_and_watch_in_a_browser(site, tmp_path, monkeypatch):
     """Pick the example, press Ask, wait for the result; then ask something else and stop it."""
     models_said = [Slow([tool_reply("run_sql", json.dumps({"sql": GOOD})), answer(GOOD), PASS]),
                    Slow([tool_reply("list_tables", "{}")] * 10)]
     monkeypatch.setattr(models, "ChatModel", lambda *a, **k: models_said.pop(0))
-    script = """<script>(async () => {
-      const seen = {}, until = async f => { while (!f()) await wait(20); };
-      const note = seen => fetch("seen", { method: "POST", body: JSON.stringify(seen) });
-      try {
+    script = """
+        const seen = {};
+        $("ask-live").click();
         seen.first = log.innerText; seen.composing = getComputedStyle($("play")).display;
         [...document.querySelectorAll(".run")].at(-1).click();
         document.querySelector(".go").click();
@@ -159,32 +189,30 @@ def test_ask_and_watch_in_a_browser(site, tmp_path, monkeypatch):
         await until(() => $("end")); seen.stopped = $("end").innerText;
         seen.rail = $("runs").innerText;
         $("models").children[1].click(); seen.saved = document.querySelector(".note").innerText;
-        await note(seen);
-      } catch (e) { await note({ error: String(e.stack) }); }
-    })();</script>"""
-    page = site.demo.page().replace("</body>", script + "</body>")
-    monkeypatch.setattr(site.demo, "page", lambda: page)
-    reports, do_post = queue.Queue(), live.Handler.do_POST
-
-    def do_post_or_report(self):
-        if self.path != "/seen":
-            return do_post(self)
-        reports.put(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-        self.reply(200, "")
-    monkeypatch.setattr(live.Handler, "do_POST", do_post_or_report)
-    # the debugging port keeps a headless browser open until it is closed here
-    chrome = subprocess.Popen([browser(), "--headless", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0",
-                               f"--user-data-dir={tmp_path / 'profile'}", f"http://127.0.0.1:{site.port}/"],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        seen = reports.get(timeout=60)
-    finally:
-        chrome.kill()
-        chrome.wait()
-    assert "error" not in seen, seen
+        await report(seen);"""
+    seen = in_browser(site, script, tmp_path / "profile", monkeypatch)
     assert "Ask a question about a database" in seen["first"] and seen["composing"] == "none"
     assert (seen["button"], seen["after"]) == ("Stop", "Replay")
     assert "it matches the reference" in seen["end"] and seen["items"] == 3      # query, answer, verdict
     assert "Stopped" in seen["stopped"]
     assert "Your questions" in seen["rail"] and "stopped" in seen["rail"] and "right" in seen["rail"]
     assert "This is a recording." in seen["saved"]
+
+
+@pytest.mark.skipif(not browser(), reason="needs Chrome or Edge")
+def test_light_and_dark_button(site, tmp_path, monkeypatch):
+    """The button switches the colours and says what it will do; the choice is still there after a reload."""
+    seen = in_browser(site, """
+        const now = () => [getComputedStyle(document.body).backgroundColor, $("theme").title];
+        const seen = JSON.parse(sessionStorage.getItem("seen") || "[]");
+        seen.push(now());
+        if (seen.length === 1) {
+          $("theme").click(); seen.push(now());
+          $("theme").click(); seen.push(now());
+          $("theme").click();
+          sessionStorage.setItem("seen", JSON.stringify(seen));
+          location.reload();
+        } else await report(seen);""", tmp_path / "profile", monkeypatch)
+    light, dark = ["rgb(247, 249, 251)", "Switch to dark mode"], ["rgb(16, 22, 30)", "Switch to light mode"]
+    first, second = (light, dark) if seen[0] == light else (dark, light)     # starts as the computer is set
+    assert seen == [first, second, first, second]
