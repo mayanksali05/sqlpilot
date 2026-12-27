@@ -29,6 +29,7 @@ from harness.tracing import Tracer  # noqa: E402
 DATA = Path(os.environ.get("SQLPILOT_DATA", ROOT / "data" / "minidev" / "MINIDEV"))
 DB_ROOT = DATA / "dev_databases"
 DEFAULT_MODEL = {"nebius": "Qwen/Qwen3-30B-A3B-Instruct-2507", "ollama": "qwen3:4b-instruct",
+                 "bedrock": "qwen.qwen3-next-80b-a3b-instruct",
                  "groq": "openai/gpt-oss-120b", "llamacpp": "local"}
 LOCAL_SECONDS = 900                 # per question; the benchmark's A3 limit is 180
 OWN_QUESTION = "Write my own question"
@@ -84,7 +85,8 @@ with st.sidebar:
     db_id = st.selectbox("Database", db_ids, index=db_ids.index("superhero") if "superhero" in db_ids else 0)
     st.caption("Tables: " + ", ".join(SQLSandbox(db_path(DB_ROOT, db_id)).list_tables()))
     names = list(models.PROVIDERS)
-    default = os.environ.get("SQLPILOT_PROVIDER") or ("nebius" if os.environ.get("NEBIUS_API_KEY") else "ollama")
+    with_key = [p for p in ("bedrock", "nebius") if os.environ.get(models.PROVIDERS[p][1])]
+    default = os.environ.get("SQLPILOT_PROVIDER") or (with_key or ["ollama"])[0]
     provider = st.selectbox("Model provider", names, index=names.index(default))
     model_name = st.text_input("Model", DEFAULT_MODEL.get(provider, ""), key=f"model_{provider}")
     if provider in LOCAL:
